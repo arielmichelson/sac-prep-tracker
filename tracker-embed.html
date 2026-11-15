@@ -1540,11 +1540,42 @@
     }
   }
 
+  /**
+   * localStorage is the only copy of unsaved work. A full quota or a blocked
+   * browser store must not throw inside click handlers mid-session.
+   * @return {boolean} true when the write succeeded
+   */
+  function writeStorage_(key, value) {
+    if (!key) return false;
+    try {
+      localStorage.setItem(key, value);
+      return true;
+    } catch (error) {
+      warnStorageFailed_();
+      return false;
+    }
+  }
+
+  function removeStorage_(key) {
+    if (!key) return;
+    try {
+      localStorage.removeItem(key);
+    } catch (error) {
+      // Nothing to clean up when the browser store is unavailable.
+    }
+  }
+
+  function warnStorageFailed_() {
+    var message = 'Autosave in this browser failed. Export now or download the JSON backup.';
+    if (sessionActive && el.syncStatus) el.syncStatus.textContent = message;
+    else if (el.fileStatus) el.fileStatus.textContent = message;
+  }
+
   function persist() {
     if (!state || !STORAGE_KEY) return;
     syncStationIndexes_();
     state.updatedAt = Date.now();
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    writeStorage_(STORAGE_KEY, JSON.stringify(state));
   }
 
   function showSavedResume() {
@@ -1567,7 +1598,7 @@
     });
     document.getElementById('btnDiscard').addEventListener('click', function () {
       if (!confirm('Discard the cached session on this computer?')) return;
-      if (STORAGE_KEY) localStorage.removeItem(STORAGE_KEY);
+      removeStorage_(STORAGE_KEY);
       showSavedResume();
     });
   }
@@ -1621,7 +1652,7 @@
       var saved = readSaved();
       if (saved && saved.miceById) {
         var merged = hydrateState(mergeMiceIntoState(saved, source));
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(merged));
+        writeStorage_(STORAGE_KEY, JSON.stringify(merged));
         showSavedResume();
       }
       pendingSource = source;
@@ -1653,7 +1684,7 @@
       var saved = readSaved();
       if (saved && saved.miceById) {
         var merged = hydrateState(mergeMiceIntoState(saved, source));
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(merged));
+        writeStorage_(STORAGE_KEY, JSON.stringify(merged));
         showSavedResume();
       }
       pendingSource = source;
@@ -2019,8 +2050,8 @@
     completionSyncFired = false;
     stopTicks();
     stopWakeLock();
-    if (clearStorage && STORAGE_KEY) localStorage.removeItem(STORAGE_KEY);
-    if (clearStorage && LEGACY_STORAGE_KEY) localStorage.removeItem(LEGACY_STORAGE_KEY);
+    if (clearStorage) removeStorage_(STORAGE_KEY);
+    if (clearStorage) removeStorage_(LEGACY_STORAGE_KEY);
     state = null;
     el.app.classList.add('hidden');
     el.setup.classList.remove('hidden');
