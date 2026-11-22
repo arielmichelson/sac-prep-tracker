@@ -1,0 +1,3341 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+  <meta charset="UTF-8">
+  <meta name="referrer" content="no-referrer">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>מעקב הקרבה</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Assistant:wght@400;600;700;800&family=JetBrains+Mono:wght@500;700;800&display=swap" rel="stylesheet">
+  <style>
+  /*
+   * Sacrifice Tracker. Same light palette as the generator (Sidebar.html), Hebrew RTL.
+   * IDs, tissue names and times sit in <bdi dir="ltr"> so BiDi never reorders them.
+   * Every tap target is at least --tap (44px) for gloved hands.
+   */
+  :root {
+    --ink: #152238;
+    --muted: #4f5b6b;
+    --line: #d9e0ea;
+    --line-strong: #b9c4d3;
+    --bg: #f4f7fb;
+    --card: #ffffff;
+    --well: #f8fafc;
+    --brand: #1f4e79;
+    --brand-dark: #16385a;
+    --brand-bg: #e9f0f8;
+    --sac: #0f7b4c;
+    --sac-dark: #0b5e3a;
+    --sac-bg: #e8f6ee;
+    --blood: #1d5fa8;
+    --blood-bg: #e8f0fb;
+    --danger: #9b1c1c;
+    --danger-bg: #fdecec;
+    --warn: #8a5a00;
+    --warn-bg: #fff4dc;
+    --swap: #a16207;
+    --focus: #2563eb;
+    --tap: 44px;
+    --radius: 10px;
+    --radius-sm: 8px;
+    --shadow: 0 1px 2px rgba(21, 34, 56, 0.06), 0 1px 3px rgba(21, 34, 56, 0.08);
+    --mono: "JetBrains Mono", Consolas, ui-monospace, monospace;
+  }
+
+  * { box-sizing: border-box; }
+
+  html {
+    touch-action: manipulation;
+    -webkit-text-size-adjust: 100%;
+  }
+
+  html, body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--ink);
+    font-family: "Assistant", "Segoe UI", Arial, sans-serif;
+    font-size: 16px;
+    line-height: 1.4;
+  }
+
+  button, select, input, textarea { font: inherit; color: inherit; }
+
+  :focus-visible {
+    outline: 3px solid var(--focus);
+    outline-offset: 2px;
+  }
+
+  bdi[dir="ltr"], .ltr { unicode-bidi: isolate; }
+
+  .hidden { display: none !important; }
+  .muted { color: var(--muted); font-size: 15px; }
+
+  /* ---------- Buttons ---------- */
+
+  .btn {
+    min-height: var(--tap);
+    padding: 0 16px;
+    border: 1px solid transparent;
+    border-radius: var(--radius-sm);
+    background: var(--card);
+    color: var(--ink);
+    font-size: 16px;
+    font-weight: 700;
+    cursor: pointer;
+    transition: background-color 0.12s, border-color 0.12s;
+  }
+  .btn:disabled { cursor: not-allowed; }
+  .btn-primary { background: var(--brand); color: #fff; }
+  .btn-primary:hover:not(:disabled) { background: var(--brand-dark); }
+  .btn-primary:disabled { background: #a9b8cb; color: #fff; }
+  .btn-danger { background: var(--danger); color: #fff; }
+  .btn-ghost {
+    background: var(--card);
+    border-color: var(--line-strong);
+    color: var(--brand);
+    font-weight: 600;
+  }
+  .btn-ghost:hover { background: var(--brand-bg); }
+  .btn-lg { min-height: 52px; font-size: 18px; padding: 0 24px; }
+  .btn-sm { width: auto; }
+
+  /* ---------- Setup screen ---------- */
+
+  .overlay {
+    position: fixed;
+    inset: 0;
+    background: var(--bg);
+    overflow: auto;
+    z-index: 40;
+    padding: 24px 16px;
+  }
+
+  .setup-card {
+    max-width: 640px;
+    margin: 0 auto;
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    box-shadow: var(--shadow);
+    padding: 20px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+
+  .setup-card h1 { margin: 0; font-size: 24px; font-weight: 800; color: var(--brand); }
+  .lede { margin: 0; font-size: 17px; font-weight: 700; color: var(--ink); }
+  .btn-refresh { align-self: flex-start; }
+
+  .resume-box {
+    background: var(--warn-bg);
+    border: 1px solid #e7c873;
+    color: var(--ink);
+    padding: 12px 14px;
+    border-radius: var(--radius-sm);
+  }
+  .resume-box .row { display: flex; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
+
+  .file-list { display: flex; flex-direction: column; gap: 6px; max-height: 55vh; overflow: auto; }
+  .file-btn {
+    min-height: var(--tap);
+    text-align: start;
+    background: var(--well);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-sm);
+    padding: 10px 12px;
+    cursor: pointer;
+  }
+  .file-btn:hover { border-color: var(--brand); }
+  .file-btn small { display: block; color: var(--muted); margin-top: 2px; font-size: 14px; }
+
+  .status-line { color: var(--muted); margin: 0; min-height: 1em; font-size: 15px; }
+
+  .station-setup { display: flex; flex-direction: column; gap: 8px; }
+  .setup-label { font-size: 15px; font-weight: 700; color: var(--ink); margin-top: 4px; }
+  .count-row { display: flex; gap: 8px; }
+  .count-btn {
+    min-width: 56px;
+    min-height: var(--tap);
+    border: 1px solid var(--line-strong);
+    border-radius: var(--radius-sm);
+    background: var(--card);
+    font-size: 18px;
+    font-weight: 800;
+    cursor: pointer;
+  }
+  .count-btn.is-on { background: var(--brand); border-color: var(--brand); color: #fff; }
+  .assign-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 8px; }
+  .station-setup .row { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 6px; }
+
+  /* ---------- App shell ---------- */
+
+  .app { display: flex; flex-direction: column; min-height: 100vh; }
+
+  .topbar, .footbar {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 8px 16px;
+    background: var(--card);
+  }
+
+  .topbar {
+    justify-content: space-between;
+    border-bottom: 1px solid var(--line);
+    position: sticky;
+    top: 0;
+    z-index: 5;
+  }
+  .topbar-main { min-width: 0; }
+  .topbar-line { display: flex; align-items: baseline; gap: 12px; min-width: 0; flex-wrap: wrap; }
+  .topbar-title {
+    font-size: 19px;
+    font-weight: 800;
+    color: var(--brand);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    max-width: 100%;
+  }
+  .topbar-sheet {
+    display: inline-flex;
+    align-items: center;
+    min-height: var(--tap);
+    font-size: 15px;
+    font-weight: 700;
+    color: var(--blood);
+    text-decoration: none;
+    white-space: nowrap;
+  }
+  .topbar-sheet:hover { text-decoration: underline; }
+  .topbar-sub {
+    font-size: 15px;
+    color: var(--muted);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .progress {
+    flex-shrink: 0;
+    padding: 6px 12px;
+    border-radius: 999px;
+    background: var(--brand-bg);
+    color: var(--brand);
+    font-size: 16px;
+    font-weight: 700;
+    white-space: nowrap;
+  }
+  .progress strong { font-family: var(--mono); font-size: 18px; }
+
+  .footbar {
+    flex-wrap: wrap;
+    justify-content: space-between;
+    border-top: 1px solid var(--line);
+  }
+  .foot-subdued { display: flex; gap: 8px; flex-wrap: wrap; }
+  .footbar .status-line { flex: 1 1 200px; }
+
+  /* Mobile first: one column, page scroll. Ice timers first, they are time critical. */
+  .board {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    padding: 12px;
+    min-height: 0;
+  }
+  .board.no-blood .ice-col { display: none; }
+
+  .col {
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    box-shadow: var(--shadow);
+    min-height: 0;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .col h2 {
+    margin: 0;
+    padding: 10px 14px;
+    font-size: 16px;
+    font-weight: 800;
+    color: var(--ink);
+    border-bottom: 1px solid var(--line);
+  }
+
+  .ice-list, .queue-list, .stations { padding: 10px; min-height: 0; }
+
+  .stations {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+    align-content: start;
+  }
+
+  /* Tablet (incl. 820px): stations in the main column, ice + queue in a compact rail on the right. */
+  @media (min-width: 700px) {
+    .app { height: 100vh; min-height: 0; overflow: hidden; }
+    .board {
+      display: grid;
+      grid-template-columns: 240px minmax(0, 1fr);
+      grid-template-rows: minmax(0, auto) minmax(0, 1fr);
+      grid-template-areas: "ice stations" "queue stations";
+    }
+    .ice-col { grid-area: ice; max-height: 40vh; }
+    .stations-col { grid-area: stations; }
+    .queue-col { grid-area: queue; }
+    .board.no-blood { grid-template-areas: "queue stations" "queue stations"; }
+    .ice-list, .queue-list, .stations { overflow: auto; flex: 1; }
+    .stations { grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); }
+  }
+
+  /* Wide: ice on the right, stations in the middle, queue on the left. */
+  @media (min-width: 1200px) {
+    .board {
+      grid-template-columns: 240px minmax(0, 1fr) 260px;
+      grid-template-rows: minmax(0, 1fr);
+      grid-template-areas: "ice stations queue";
+    }
+    .ice-col { max-height: none; }
+    .board.no-blood {
+      grid-template-columns: minmax(0, 1fr) 260px;
+      grid-template-areas: "stations queue";
+    }
+  }
+
+  /* ---------- Ice timers ---------- */
+
+  .ice-card {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    gap: 4px 10px;
+    align-items: center;
+    padding: 10px 12px;
+    margin-bottom: 8px;
+    border-radius: var(--radius-sm);
+    border: 1px solid var(--line);
+    border-inline-start-width: 5px;
+  }
+  .ice-id { display: flex; align-items: baseline; gap: 8px; min-width: 0; flex-wrap: wrap; }
+  .ice-no { font-family: var(--mono); font-size: 22px; font-weight: 800; line-height: 1; }
+  .ice-tag { font-family: var(--mono); font-size: 14px; font-weight: 700; color: var(--muted); }
+  .ice-card .time {
+    grid-row: 1 / span 2;
+    grid-column: 2;
+    font-family: var(--mono);
+    font-size: 28px;
+    font-weight: 800;
+    font-variant-numeric: tabular-nums;
+    line-height: 1;
+  }
+  .ice-dismiss {
+    min-height: var(--tap);
+    padding: 0 12px;
+    border: 1px solid var(--line-strong);
+    border-radius: var(--radius-sm);
+    background: var(--card);
+    font-size: 15px;
+    font-weight: 700;
+    cursor: pointer;
+    width: max-content;
+  }
+  .ice-card.ok { background: var(--sac-bg); border-color: #b7dfc8; border-inline-start-color: var(--sac); }
+  .ice-card.ok .time { color: var(--sac-dark); }
+  .ice-card.warn { background: var(--warn-bg); border-color: #e7c873; border-inline-start-color: var(--warn); }
+  .ice-card.warn .time { color: var(--warn); }
+  .ice-card.expired {
+    background: var(--danger-bg);
+    border-color: #f0b4b4;
+    border-inline-start-color: var(--danger);
+    animation: iceflash 1s linear infinite;
+  }
+  .ice-card.expired .time { color: var(--danger); }
+  @keyframes iceflash {
+    0%, 100% { box-shadow: 0 0 0 0 rgba(155, 28, 28, 0); }
+    50% { box-shadow: 0 0 0 4px rgba(155, 28, 28, 0.35); }
+  }
+
+  /* ---------- Queue ---------- */
+
+  .queue-item {
+    display: grid;
+    grid-template-columns: var(--tap) minmax(0, 1fr);
+    grid-template-areas: "handle main" "handle route";
+    gap: 6px 8px;
+    padding: 8px;
+    margin-bottom: 8px;
+    background: var(--well);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-sm);
+  }
+  .queue-item:hover, .queue-item:focus-within { border-color: var(--brand); }
+  .queue-item > .drag-handle { grid-area: handle; align-self: center; }
+  .queue-item > .station-route { grid-area: route; width: 100%; }
+  .queue-main {
+    grid-area: main;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 2px 10px;
+    min-height: var(--tap);
+    min-width: 0;
+    padding: 4px 6px;
+    background: transparent;
+    border: 0;
+    border-radius: 6px;
+    text-align: start;
+    cursor: pointer;
+  }
+  .queue-main:hover { background: var(--brand-bg); }
+  .queue-no { font-family: var(--mono); font-size: 20px; font-weight: 800; color: var(--ink); }
+  .queue-tag { font-family: var(--mono); font-size: 15px; font-weight: 700; color: var(--ink); }
+  .queue-meta {
+    flex-basis: 100%;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0 10px;
+    font-size: 14px;
+    color: var(--muted);
+    overflow-wrap: anywhere;
+  }
+
+  .drag-handle {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: var(--tap);
+    height: var(--tap);
+    flex: 0 0 auto;
+    border-radius: var(--radius-sm);
+    border: 1px solid var(--line-strong);
+    background: var(--card);
+    color: var(--muted);
+    font-size: 20px;
+    line-height: 1;
+    cursor: grab;
+    user-select: none;
+    touch-action: none;
+  }
+
+  .station-route {
+    min-height: var(--tap);
+    min-width: 120px;
+    padding: 0 10px;
+    border: 1px solid var(--line-strong);
+    border-radius: var(--radius-sm);
+    background: var(--card);
+    font-size: 15px;
+    font-weight: 700;
+  }
+
+  body.is-mouse-drag .drag-handle { cursor: grabbing; }
+  .is-drag-source { opacity: 0.45; }
+  body.is-mouse-drag .station-slot,
+  body.is-mouse-drag .queue-list {
+    border-radius: var(--radius);
+    outline: 2px dashed var(--brand);
+    outline-offset: -2px;
+  }
+  body.is-mouse-drag .station-slot.is-drop-over,
+  body.is-mouse-drag .queue-list.is-drop-over {
+    outline-color: var(--sac);
+    background: var(--sac-bg);
+  }
+  .drop-hint { display: none; pointer-events: none; text-align: center; font-size: 16px; font-weight: 800; color: var(--brand); }
+  body.is-mouse-drag .drop-hint { display: block; }
+  body.is-mouse-drag .empty-rest { display: none; }
+  .station-slot { position: relative; }
+  body.is-mouse-drag .station-slot > .drop-hint {
+    position: absolute;
+    inset-inline: 8px;
+    bottom: 8px;
+    z-index: 4;
+    padding: 10px;
+    border-radius: var(--radius-sm);
+    background: rgba(255, 255, 255, 0.95);
+    border: 2px dashed var(--brand);
+  }
+
+  /* ---------- Stations ---------- */
+
+  .station-slot { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+
+  .station-student { display: flex; align-items: center; gap: 8px; }
+  .station-student .label {
+    flex-shrink: 0;
+    font-size: 15px;
+    font-weight: 800;
+    color: var(--brand);
+  }
+  .station-student input,
+  .assign-list input {
+    flex: 1;
+    min-width: 0;
+    min-height: var(--tap);
+    padding: 0 12px;
+    border: 1px solid var(--line-strong);
+    border-radius: var(--radius-sm);
+    background: var(--card);
+    font-size: 16px;
+    font-weight: 700;
+  }
+
+  .station-empty {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 160px;
+    padding: 12px;
+    border: 2px dashed var(--line-strong);
+    border-radius: var(--radius);
+    background: var(--well);
+    color: var(--muted);
+    text-align: center;
+    font-size: 16px;
+  }
+
+  .station-card {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    padding: 14px;
+    background: var(--card);
+    border: 1px solid var(--line-strong);
+    border-radius: var(--radius);
+    box-shadow: var(--shadow);
+    min-width: 0;
+  }
+
+  .card-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .card-move { display: flex; align-items: center; gap: 8px; }
+
+  .station-id { display: flex; flex-direction: column; gap: 8px; }
+  .station-id-top { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .station-no {
+    font-family: var(--mono);
+    font-size: 36px;
+    font-weight: 800;
+    line-height: 1;
+    color: var(--ink);
+  }
+  .station-sex {
+    padding: 2px 10px;
+    border-radius: 999px;
+    background: var(--brand-bg);
+    color: var(--brand);
+    font-family: var(--mono);
+    font-size: 15px;
+    font-weight: 800;
+  }
+
+  .station-facts {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
+    gap: 6px;
+    margin: 0;
+  }
+  .fact {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+    padding: 6px 10px;
+    background: var(--well);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-sm);
+  }
+  .fact .label, .weight-field .label, .mouse-notes .label, .stamp .stamp-label {
+    font-size: 13px;
+    font-weight: 700;
+    color: var(--muted);
+  }
+  .fact .value {
+    font-family: var(--mono);
+    font-size: 17px;
+    font-weight: 800;
+    color: var(--ink);
+    overflow-wrap: anywhere;
+  }
+
+  .station-times { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .station-times.times-one { grid-template-columns: 1fr; }
+
+  .btn.btn-sac, .btn.btn-blood, .stamp {
+    width: 100%;
+    min-height: 60px;
+    padding: 8px 12px;
+    border-radius: var(--radius-sm);
+    font-size: 19px;
+    font-weight: 800;
+  }
+  .btn.btn-sac { background: var(--sac); color: #fff; box-shadow: 0 2px 0 var(--sac-dark); }
+  .btn.btn-sac:hover { background: var(--sac-dark); }
+  .btn.btn-blood { background: var(--blood); color: #fff; }
+  .btn.btn-blood:disabled,
+  .btn.btn-blood.is-locked {
+    background: var(--well);
+    border: 1px dashed var(--line-strong);
+    color: var(--muted);
+    font-size: 16px;
+    box-shadow: none;
+  }
+
+  .stamp {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 2px;
+    cursor: pointer;
+    border: 1px solid transparent;
+  }
+  .stamp .stamp-time { font-family: var(--mono); font-size: 24px; font-weight: 800; line-height: 1; }
+  .stamp-sac { background: var(--sac-bg); border-color: #b7dfc8; color: var(--sac-dark); }
+  .stamp-blood { background: var(--blood-bg); border-color: #bcd2ee; color: var(--blood); }
+  .stamp-sac .stamp-label, .stamp-blood .stamp-label { color: inherit; }
+
+  .weight-row { display: flex; flex-wrap: wrap; gap: 8px; }
+  .weight-field { display: flex; align-items: center; gap: 6px; min-height: var(--tap); }
+  .weight-field input {
+    width: 96px;
+    min-height: var(--tap);
+    padding: 0 8px;
+    border: 1px solid var(--line-strong);
+    border-radius: var(--radius-sm);
+    background: var(--card);
+    font-family: var(--mono);
+    font-size: 18px;
+    font-weight: 700;
+    text-align: center;
+    direction: ltr;
+  }
+  .weight-field .unit { font-size: 14px; color: var(--muted); }
+  .weight-field.is-invalid input { border: 2px solid var(--danger); background: var(--danger-bg); }
+  .weight-field.is-warn input { border: 2px solid var(--warn); background: var(--warn-bg); }
+
+  .anatomy {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 12px;
+    background: var(--well);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-sm);
+  }
+  .anatomy h3 { margin: 0; font-size: 16px; font-weight: 800; color: var(--ink); }
+  .anatomy .hint { margin: 0; font-size: 14px; color: var(--muted); }
+  .legend { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 13px; color: var(--muted); }
+  .legend span { display: inline-flex; align-items: center; gap: 4px; }
+
+  .chip-grid, .actions, .modal-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+
+  .chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-height: var(--tap);
+    padding: 0 12px;
+    border: 1px solid var(--line-strong);
+    border-radius: 999px;
+    background: var(--card);
+    color: var(--ink);
+    font-size: 15px;
+    font-weight: 600;
+    cursor: pointer;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+  .chip:hover { border-color: var(--brand); }
+  .chip.is-selected {
+    background: var(--brand);
+    border-color: var(--brand);
+    color: #fff;
+  }
+  .chip.is-selected::before { content: "✓"; font-weight: 800; }
+  .chip.is-missing { border-color: var(--danger); }
+  .chip .dots { display: inline-flex; gap: 3px; }
+  .dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; box-shadow: 0 0 0 1px #fff; }
+  .dot-missing { background: var(--danger); }
+  .dot-path { background: var(--blood); }
+  .dot-swap { background: var(--swap); }
+
+  .station-tools { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+  .btn.btn-tool {
+    width: 100%;
+    min-height: var(--tap);
+    padding: 0 8px;
+    background: var(--card);
+    border: 1px solid var(--line-strong);
+    color: var(--brand);
+    font-size: 15px;
+    font-weight: 700;
+  }
+  .btn.btn-tool:hover:not(:disabled) { background: var(--brand-bg); }
+  .btn.btn-tool:disabled { color: #8794a6; background: var(--well); border-style: dashed; }
+
+  .btn.btn-missing {
+    min-height: var(--tap);
+    padding: 0 14px;
+    background: var(--card);
+    border: 1px solid #e3a5a5;
+    color: var(--danger);
+    font-size: 15px;
+    font-weight: 700;
+  }
+  .btn.btn-missing:hover { background: var(--danger-bg); }
+
+  .mouse-notes { display: flex; flex-direction: column; gap: 4px; }
+  .mouse-notes textarea {
+    width: 100%;
+    min-height: 56px;
+    max-height: 120px;
+    resize: vertical;
+    padding: 8px 10px;
+    border: 1px solid var(--line-strong);
+    border-radius: var(--radius-sm);
+    background: var(--card);
+    font-size: 16px;
+  }
+
+  .btn.btn-next { width: 100%; min-height: 56px; font-size: 19px; font-weight: 800; }
+
+  /* ---------- Modal, confirm, toast ---------- */
+
+  .modal {
+    position: fixed;
+    inset: 0;
+    z-index: 50;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 16px;
+    background: rgba(21, 34, 56, 0.45);
+  }
+  .modal-card {
+    width: min(480px, 100%);
+    max-height: 90vh;
+    overflow: auto;
+    padding: 18px;
+    background: var(--card);
+    border-radius: var(--radius);
+    box-shadow: 0 12px 32px rgba(21, 34, 56, 0.25);
+  }
+  .modal-card h3 { margin: 0 0 12px; font-size: 19px; font-weight: 800; color: var(--brand); }
+  .modal-card p { margin: 0 0 12px; font-size: 16px; }
+  .modal-actions { margin-top: 8px; }
+  .modal-actions .btn { min-width: 110px; }
+
+  .field { display: flex; flex-direction: column; gap: 4px; margin-bottom: 12px; font-size: 15px; font-weight: 700; color: var(--ink); }
+  .field select, .field input {
+    min-height: var(--tap);
+    padding: 0 10px;
+    border: 1px solid var(--line-strong);
+    border-radius: var(--radius-sm);
+    background: var(--card);
+    font-size: 16px;
+    font-weight: 400;
+  }
+  .check { display: flex; align-items: center; gap: 10px; min-height: var(--tap); font-size: 16px; }
+  .check input { width: 24px; height: 24px; }
+
+  .tag-row { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
+  .tag-btn {
+    min-height: var(--tap);
+    padding: 0 14px;
+    border: 1px solid var(--line-strong);
+    border-radius: 999px;
+    background: var(--card);
+    font-weight: 700;
+    cursor: pointer;
+  }
+  .tag-btn.is-on { background: var(--brand); border-color: var(--brand); color: #fff; }
+
+  .toast {
+    position: fixed;
+    inset-inline: 16px;
+    bottom: 16px;
+    z-index: 60;
+    max-width: 520px;
+    margin-inline: auto;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 8px;
+    padding-inline-start: 16px;
+    background: var(--ink);
+    color: #fff;
+    border-radius: var(--radius);
+    box-shadow: 0 8px 24px rgba(21, 34, 56, 0.3);
+    font-size: 16px;
+    font-weight: 600;
+  }
+  .toast-text { flex: 1; }
+  .toast-action { background: #fff; color: var(--ink); min-width: 96px; }
+  /* From 700px the footer is pinned to the bottom: the Undo toast sits above it, not over its buttons. */
+  @media (min-width: 700px) {
+    .toast { bottom: calc(var(--tap) + 32px); }
+  }
+
+  /* ---------- Completion ---------- */
+
+  .complete {
+    position: fixed;
+    inset: 0;
+    z-index: 40;
+    display: flex;
+    justify-content: center;
+    padding: 24px 16px;
+    overflow: auto;
+    background: var(--bg);
+  }
+  .complete-card { width: min(960px, 100%); display: flex; flex-direction: column; gap: 16px; }
+  .complete-card h2 { margin: 0; font-size: 26px; font-weight: 800; color: var(--sac-dark); }
+  .complete-metrics { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+  .metric {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 14px;
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    box-shadow: var(--shadow);
+  }
+  .metric .label { font-size: 15px; font-weight: 700; color: var(--muted); }
+  .metric .value { font-family: var(--mono); font-size: clamp(22px, 3vw, 34px); font-weight: 800; color: var(--ink); line-height: 1.1; }
+  .complete-ice h3 { margin: 0 0 8px; font-size: 17px; font-weight: 800; }
+  .sync-badge {
+    align-self: flex-start;
+    padding: 8px 14px;
+    border-radius: 999px;
+    border: 1px solid var(--line-strong);
+    background: var(--card);
+    color: var(--muted);
+    font-size: 15px;
+    font-weight: 700;
+  }
+  .sync-badge.is-ok { color: var(--sac-dark); background: var(--sac-bg); border-color: #b7dfc8; }
+  .sync-badge.is-bad { color: var(--danger); background: var(--danger-bg); border-color: #f0b4b4; }
+  .complete-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+
+  @media (max-width: 800px) {
+    .complete-metrics { grid-template-columns: 1fr 1fr; }
+  }
+
+  @media (max-width: 699px) {
+    .topbar, .footbar { padding: 8px 12px; }
+    .topbar { flex-wrap: wrap; }
+    .board { padding: 10px; }
+    .footbar .btn-primary { flex: 1 1 100%; }
+    .station-no { font-size: 32px; }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .ice-card.expired { animation: none; box-shadow: 0 0 0 3px rgba(155, 28, 28, 0.45); }
+    .btn { transition: none; }
+  }
+</style>
+
+</head>
+<body>
+  <div id="setup" class="overlay">
+    <div class="setup-card">
+      <h1>מעקב הקרבה</h1>
+      <div id="resumeBox" class="resume-box hidden"></div>
+      <div id="fileStatus" class="status-line">טוען…</div>
+      <div id="fileList" class="file-list"></div>
+      <div id="stationSetup" class="station-setup hidden">
+        <p id="stationSetupFile" class="lede"></p>
+        <div class="setup-label">כמה תחנות עובדות במקביל?</div>
+        <div id="stationCountBtns" class="count-row" role="group" aria-label="מספר תחנות"></div>
+        <div class="setup-label">מי עובד/ת בכל תחנה?</div>
+        <div id="stationAssign" class="assign-list"></div>
+        <div class="row">
+          <button type="button" id="btnStartStations" class="btn btn-primary btn-lg" disabled>התחלת סשן</button>
+          <button type="button" id="btnSetupBack" class="btn btn-ghost">חזרה</button>
+        </div>
+      </div>
+      <button type="button" id="btnRefreshSetup" class="btn btn-ghost btn-refresh">רענון נתונים מהגיליון</button>
+    </div>
+  </div>
+
+  <div id="app" class="app hidden">
+    <header class="topbar">
+      <div class="topbar-main">
+        <div class="topbar-line">
+          <span id="expTitle" class="topbar-title">סשן</span>
+          <a id="expSheetLink" class="topbar-sheet hidden" href="#" target="_blank" rel="noopener noreferrer">גיליון התכנון ↗</a>
+        </div>
+        <div id="expMeta" class="topbar-sub"></div>
+      </div>
+      <div id="progressLabel" class="progress" aria-live="polite">0 / 0 הושלמו</div>
+    </header>
+
+    <main id="board" class="board">
+      <section class="col ice-col" aria-labelledby="iceHeading">
+        <h2 id="iceHeading">טיימרים לקרח</h2>
+        <div id="iceList" class="ice-list"></div>
+      </section>
+
+      <section class="col stations-col" aria-labelledby="stationsHeading">
+        <h2 id="stationsHeading">תחנות פעילות</h2>
+        <div id="stations" class="stations"></div>
+      </section>
+
+      <section class="col queue-col" aria-labelledby="queueHeading">
+        <h2 id="queueHeading">הבאים בתור</h2>
+        <div id="queueList" class="queue-list" data-drop-queue="1"></div>
+      </section>
+    </main>
+
+    <footer class="footbar">
+      <div class="foot-subdued">
+        <button type="button" id="btnRefreshSheet" class="btn btn-ghost">רענון מהגיליון</button>
+        <button type="button" id="btnDownloadJson" class="btn btn-ghost">גיבוי JSON</button>
+        <button type="button" id="btnNewSession" class="btn btn-ghost">סשן חדש</button>
+      </div>
+      <span id="syncStatus" class="status-line" role="status" aria-live="polite"></span>
+      <button type="button" id="btnSync" class="btn btn-primary">סנכרון וייצוא</button>
+    </footer>
+  </div>
+
+  <div id="completeScreen" class="complete hidden" aria-hidden="true">
+    <div class="complete-card">
+      <h2>הסשן הושלם</h2>
+      <div id="completeMetrics" class="complete-metrics"></div>
+      <section class="complete-ice" aria-label="טיימרים לקרח">
+        <h3>טיימרים לקרח</h3>
+        <div id="completeIce" class="ice-list"></div>
+      </section>
+      <div id="completeSync" class="sync-badge">נשמר במחשב · ממתין לסנכרון</div>
+      <div class="complete-actions">
+        <button type="button" id="btnViewSheet" class="btn btn-primary" data-action="view-sheet" disabled>פתיחת הגיליון המסונכרן</button>
+        <button type="button" id="btnCompleteJson" class="btn btn-ghost">הורדת גיבוי JSON</button>
+        <button type="button" id="btnCompleteNew" class="btn btn-ghost">התחלת סשן חדש</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="modalRoot" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="modalTitle" aria-hidden="true">
+    <div class="modal-card">
+      <h3 id="modalTitle">חלון</h3>
+      <div id="modalBody"></div>
+      <div class="modal-actions">
+        <button type="button" id="modalSave" class="btn btn-primary">שמירה</button>
+        <button type="button" id="modalCancel" class="btn btn-ghost">ביטול</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast hidden" role="status" aria-live="polite">
+    <span id="toastText" class="toast-text"></span>
+    <button type="button" id="toastAction" class="btn toast-action">ביטול</button>
+  </div>
+
+  <script>(function(){var p=new URLSearchParams(location.search);var ctx={spreadsheetId:p.get("spreadsheetId")||"",folderId:p.get("folderId")||"",sig:p.get("sig")||"",execUrl:"https://script.google.com/macros/s/AKfycbxxFL6L2P5q_FaFvW5n0sB6eTsZ7AYH-jNn_SNHbsKhpZlz8LvseeLEz--hse3u_8xmEg/exec"};window.PIPELINE_CONTEXT=ctx;window.PIPELINE_EXEC_URL=ctx.execUrl;})();</script>
+<script>
+(function () {
+  var pipeline = window.PIPELINE_CONTEXT || { spreadsheetId: '', folderId: '', sig: '' };
+  var STORAGE_KEY = pipeline.spreadsheetId
+    ? ('sac_tracker_v1_' + pipeline.spreadsheetId)
+    : '';
+  var LEGACY_STORAGE_KEY = pipeline.spreadsheetId
+    ? ('dissectionTracker.v1:' + pipeline.spreadsheetId)
+    : '';
+  var ICE_MS = 30 * 60 * 1000;
+  var ORANGE_MS = 5 * 60 * 1000;
+  var STATION_MIN = 2;
+  var STATION_MAX = 4;
+  var NOTES_DEBOUNCE_MS = 400;
+  var PATHOLOGY_TAGS = ['Tumor', 'Enlarged', 'Pale', 'Cystic'];
+  var BRAIN_PARTS = ['Hypothalamus', 'Hippocampus', 'Cerebellum', 'Rest brain', 'Whole brain'];
+
+  var state = null;
+  var pendingSource = null;
+  var setupCount = 2;
+  var setupStudents = [];
+  var sessionActive = false;
+  var wantWakeLock = false;
+  var wakeLockSentinel = null;
+  var audioCtx = null;
+  var tickTimer = null;
+  var pendingBeep = false;
+  var modalContext = null;
+  var notesTimer = null;
+  var syncing = false;
+  var refreshing = false;
+  var completionSyncFired = false;
+  var UNDO_MS = 5000;
+  var toastTimer = null;
+  var toastCallback = null;
+  var focusBeforeModal = null;
+
+  var el = {
+    setup: document.getElementById('setup'),
+    app: document.getElementById('app'),
+    resumeBox: document.getElementById('resumeBox'),
+    fileStatus: document.getElementById('fileStatus'),
+    fileList: document.getElementById('fileList'),
+    stationSetup: document.getElementById('stationSetup'),
+    stationSetupFile: document.getElementById('stationSetupFile'),
+    stationCountBtns: document.getElementById('stationCountBtns'),
+    stationAssign: document.getElementById('stationAssign'),
+    btnStartStations: document.getElementById('btnStartStations'),
+    btnSetupBack: document.getElementById('btnSetupBack'),
+    board: document.getElementById('board'),
+    expTitle: document.getElementById('expTitle'),
+    expMeta: document.getElementById('expMeta'),
+    expSheetLink: document.getElementById('expSheetLink'),
+    btnRefreshSheet: document.getElementById('btnRefreshSheet'),
+    btnRefreshSetup: document.getElementById('btnRefreshSetup'),
+    progressLabel: document.getElementById('progressLabel'),
+    iceList: document.getElementById('iceList'),
+    stations: document.getElementById('stations'),
+    queueList: document.getElementById('queueList'),
+    syncStatus: document.getElementById('syncStatus'),
+    btnSync: document.getElementById('btnSync'),
+    btnDownloadJson: document.getElementById('btnDownloadJson'),
+    btnNewSession: document.getElementById('btnNewSession'),
+    completeScreen: document.getElementById('completeScreen'),
+    completeMetrics: document.getElementById('completeMetrics'),
+    completeIce: document.getElementById('completeIce'),
+    completeSync: document.getElementById('completeSync'),
+    btnViewSheet: document.getElementById('btnViewSheet'),
+    btnCompleteJson: document.getElementById('btnCompleteJson'),
+    btnCompleteNew: document.getElementById('btnCompleteNew'),
+    modalRoot: document.getElementById('modalRoot'),
+    modalTitle: document.getElementById('modalTitle'),
+    modalBody: document.getElementById('modalBody'),
+    modalCancel: document.getElementById('modalCancel'),
+    modalSave: document.getElementById('modalSave'),
+    toast: document.getElementById('toast'),
+    toastText: document.getElementById('toastText'),
+    toastAction: document.getElementById('toastAction')
+  };
+
+  function init() {
+    bindChrome();
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    if (pipeline.spreadsheetId && el.btnSetupBack) {
+      el.btnSetupBack.classList.add('hidden');
+    }
+    if (!pipeline.spreadsheetId) {
+      showMissingContext();
+      return;
+    }
+    gasRun('ping').catch(function () {}).then(function () {
+      showSavedResume();
+      pickFile(pipeline.spreadsheetId);
+    });
+  }
+
+  function bindChrome() {
+    el.btnSync.addEventListener('click', function () { onSync(); });
+    if (el.btnRefreshSheet) el.btnRefreshSheet.addEventListener('click', refreshFromSheet);
+    if (el.btnRefreshSetup) el.btnRefreshSetup.addEventListener('click', refreshFromSheet);
+    el.btnDownloadJson.addEventListener('click', downloadJsonBackup);
+    el.btnNewSession.addEventListener('click', confirmNewSession);
+    if (el.btnCompleteJson) el.btnCompleteJson.addEventListener('click', downloadJsonBackup);
+    if (el.btnCompleteNew) el.btnCompleteNew.addEventListener('click', confirmNewSession);
+    el.modalCancel.addEventListener('click', closeModal);
+    el.modalSave.addEventListener('click', saveModal);
+    el.modalRoot.addEventListener('click', function (event) {
+      if (event.target === el.modalRoot) closeModal();
+    });
+    if (el.btnStartStations) el.btnStartStations.addEventListener('click', confirmStationSetup);
+    if (el.btnSetupBack) el.btnSetupBack.addEventListener('click', hideStationSetup);
+    if (el.toastAction) el.toastAction.addEventListener('click', onToastAction);
+    document.addEventListener('keydown', function (event) {
+      if (event.key === 'Escape' && modalContext) closeModal();
+    });
+    el.app.addEventListener('click', onAppClick);
+    if (el.completeScreen) el.completeScreen.addEventListener('click', onAppClick);
+    document.addEventListener('pointerdown', onDragPointerDown, { passive: false });
+    document.addEventListener('pointermove', onDragPointerMove, { passive: false });
+    document.addEventListener('pointerup', onDragPointerUp);
+    document.addEventListener('pointercancel', onDragPointerCancel);
+    document.addEventListener('mouseup', releaseDragAttribute_);
+    document.addEventListener('dragend', releaseDragAttribute_);
+    document.addEventListener('dragstart', onCardDragStart);
+    document.addEventListener('change', onStationRouteChange);
+  }
+
+  function confirmNewSession() {
+    askConfirm({
+      title: 'להתחיל סשן חדש?',
+      html: pipeline.spreadsheetId
+        ? 'הסשן הנוכחי יימחק מהמחשב הזה והניסוי ייטען מחדש מהגיליון. מה שלא סונכרן יאבד.'
+        : 'הסשן הנוכחי יימחק מהמחשב הזה. מה שלא סונכרן יאבד.',
+      ok: 'מחיקה והתחלה מחדש',
+      danger: true,
+      onOk: function () { endSession(true); }
+    });
+  }
+
+  /** LTR island for IDs, tissue names and times inside Hebrew markup. */
+  function ltr(value) {
+    return '<bdi dir="ltr">' + escapeHtml(value) + '</bdi>';
+  }
+
+  /** Same for textContent: LRI ... PDI. */
+  function iso(value) {
+    return '\u2066' + String(value == null ? '' : value) + '\u2069';
+  }
+
+  var TRACKER_LIGHT_ = { ping: 1, getRequestResult: 1, loadPlanningSheet: 1, listPlanningFiles: 1 };
+
+  function newRequestId_() {
+    if (window.crypto && crypto.randomUUID) return crypto.randomUUID();
+    return 'r' + Date.now().toString(36) + Math.random().toString(36).slice(2, 14);
+  }
+
+  function gasRun(name, arg) {
+    var execUrl = String((pipeline && pipeline.execUrl) || window.PIPELINE_EXEC_URL || '').trim();
+    if (execUrl) {
+      var requestBody = { action: name, payload: arguments.length > 1 ? arg : {} };
+      if (name === 'saveSessionData' && requestBody.payload && typeof requestBody.payload === 'object') {
+        if (!requestBody.payload.requestId) requestBody.payload.requestId = newRequestId_();
+        requestBody.requestId = requestBody.payload.requestId;
+        return callSave_(execUrl, requestBody, 2);
+      }
+      return sendTrackerJson_(execUrl, requestBody);
+    }
+    var runner = window.google && google.script && google.script.run;
+    if (runner && runner.withSuccessHandler) {
+      return new Promise(function (resolve, reject) {
+        var call = runner.withSuccessHandler(resolve).withFailureHandler(reject);
+        if (arguments.length > 1) call[name](arg);
+        else call[name]();
+      });
+    }
+    return Promise.reject(new Error('Apps Script is not available'));
+  }
+
+  function trackerServiceSnippet_(text) {
+    return String(text || '')
+      .replace(/<script[\s\S]*?<\/script>/gi, ' ')
+      .replace(/<style[\s\S]*?<\/style>/gi, ' ')
+      .replace(/<[^>]*>/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .slice(0, 120);
+  }
+
+  function trackerNonJsonError_(status, text) {
+    var detail = 'HTTP ' + String(status || 0);
+    var snippet = trackerServiceSnippet_(text);
+    if (snippet) detail += ': ' + snippet;
+    return new Error('The lab service did not return JSON (' + detail + ')');
+  }
+
+  function trackerGetUrl_(execUrl, requestBody) {
+    var joiner = String(execUrl).indexOf('?') >= 0 ? '&' : '?';
+    return execUrl + joiner + 'payload=' + encodeURIComponent(JSON.stringify(requestBody)) + '&t=' + Date.now();
+  }
+
+  function trackerPrefersGet_(execUrl, requestBody) {
+    if (!TRACKER_LIGHT_[requestBody.action]) return false;
+    return trackerGetUrl_(execUrl, requestBody).length <= 1800;
+  }
+
+  function fetchTrackerOnce_(execUrl, requestBody, useGet) {
+    if (useGet) {
+      return fetch(trackerGetUrl_(execUrl, requestBody), {
+        method: 'GET',
+        redirect: 'follow',
+        credentials: 'omit',
+        cache: 'no-store'
+      });
+    }
+    return fetch(execUrl, {
+      method: 'POST',
+      redirect: 'follow',
+      credentials: 'omit',
+      cache: 'no-store',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify(requestBody)
+    });
+  }
+
+  function trackerDriveMiss_(status, text) {
+    var blob = String(text || '');
+    if (Number(status) === 404) return true;
+    return blob.indexOf('unable to open the file') !== -1 || blob.indexOf('<html') !== -1;
+  }
+
+  function parseTrackerBody_(status, text) {
+    try {
+      return JSON.parse(text);
+    } catch (error) {
+      var parseError = trackerNonJsonError_(status, text);
+      parseError.driveMiss = trackerDriveMiss_(status, text);
+      throw parseError;
+    }
+  }
+
+  function acceptTrackerBody_(body) {
+    if (!body || !body.ok) throw new Error((body && body.error) || 'Request failed');
+    return body.data;
+  }
+
+  function trackerShouldPoll_(body) {
+    if (!body || body.ok) return false;
+    var message = String(body.error || '');
+    return message === 'REQUEST_PENDING' || message.indexOf('lab pipeline is busy') !== -1;
+  }
+
+  function sendTrackerJson_(execUrl, requestBody) {
+    var preferGet = trackerPrefersGet_(execUrl, requestBody);
+    return fetchTrackerOnce_(execUrl, requestBody, preferGet).then(function (response) {
+      return response.text().then(function (text) {
+        try {
+          return acceptTrackerBody_(parseTrackerBody_(response.status, text));
+        } catch (error) {
+          if (!error || !error.driveMiss) throw error;
+          return fetchTrackerOnce_(execUrl, requestBody, !preferGet).then(function (retry) {
+            return retry.text().then(function (retryText) {
+              return acceptTrackerBody_(parseTrackerBody_(retry.status, retryText));
+            });
+          });
+        }
+      });
+    }, function () {
+      return fetchTrackerOnce_(execUrl, requestBody, !preferGet).then(function (retry) {
+        return retry.text().then(function (retryText) {
+          return acceptTrackerBody_(parseTrackerBody_(retry.status, retryText));
+        });
+      });
+    });
+  }
+
+  function waitMs_(ms) {
+    return new Promise(function (resolve) { setTimeout(resolve, ms); });
+  }
+
+  function callSave_(execUrl, requestBody, invokesLeft) {
+    return fetchTrackerOnce_(execUrl, requestBody, false).then(function (response) {
+      return response.text().then(function (text) {
+        var body;
+        try {
+          body = parseTrackerBody_(response.status, text);
+        } catch (error) {
+          return pollSave_(execUrl, requestBody, invokesLeft, 0, 0);
+        }
+        if (trackerShouldPoll_(body)) return pollSave_(execUrl, requestBody, invokesLeft, 0, 0);
+        if (body && body.ok) return body.data;
+        throw new Error((body && body.error) || 'Request failed');
+      });
+    }, function () {
+      return pollSave_(execUrl, requestBody, invokesLeft, 0, 0);
+    });
+  }
+
+  function pollSave_(execUrl, requestBody, invokesLeft, notFoundStreak, pendingPolls) {
+    if (pendingPolls > 80) {
+      return Promise.reject(new Error('The lab service did not return JSON (HTTP 404)'));
+    }
+    return sendTrackerJson_(execUrl, {
+      action: 'getRequestResult',
+      requestId: requestBody.requestId
+    }).then(function (ticket) {
+      if (ticket && ticket.status === 'DONE') {
+        if (ticket.error) throw new Error(ticket.error);
+        return ticket.data;
+      }
+      if (ticket && ticket.status === 'PENDING') {
+        return waitMs_(1500).then(function () {
+          return pollSave_(execUrl, requestBody, invokesLeft, 0, pendingPolls + 1);
+        });
+      }
+      var misses = notFoundStreak + 1;
+      if (misses < 4) {
+        return waitMs_(1500).then(function () {
+          return pollSave_(execUrl, requestBody, invokesLeft, misses, pendingPolls);
+        });
+      }
+      if (invokesLeft <= 0) throw new Error('The lab service did not return JSON (HTTP 404)');
+      return callSave_(execUrl, requestBody, invokesLeft - 1);
+    }, function () {
+      var misses = notFoundStreak + 1;
+      if (misses < 4) {
+        return waitMs_(1500).then(function () {
+          return pollSave_(execUrl, requestBody, invokesLeft, misses, pendingPolls);
+        });
+      }
+      if (invokesLeft <= 0) throw new Error('The lab service did not return JSON (HTTP 404)');
+      return callSave_(execUrl, requestBody, invokesLeft - 1);
+    });
+  }
+
+  function trackerAuthFields_(extra) {
+    var body = extra || {};
+    if (!body.spreadsheetId) body.spreadsheetId = pipeline.spreadsheetId || body.fileId || body.sourceFileId || '';
+    if (!body.folderId) body.folderId = pipeline.folderId || '';
+    body.sig = pipeline.sig || '';
+    return body;
+  }
+
+  function readSaved() {
+    if (!STORAGE_KEY) return null;
+    try {
+      var raw = localStorage.getItem(STORAGE_KEY);
+      if (!raw && LEGACY_STORAGE_KEY) {
+        raw = localStorage.getItem(LEGACY_STORAGE_KEY);
+        if (raw) {
+          localStorage.setItem(STORAGE_KEY, raw);
+          localStorage.removeItem(LEGACY_STORAGE_KEY);
+        }
+      }
+      if (!raw) return null;
+      var parsed = JSON.parse(raw);
+      if (!parsed || !parsed.source || !parsed.miceById) return null;
+      return parsed;
+    } catch (error) {
+      return null;
+    }
+  }
+
+  /**
+   * localStorage is the only copy of unsaved work. A full quota or a blocked
+   * browser store must not throw inside click handlers mid-session.
+   * @return {boolean} true when the write succeeded
+   */
+  function writeStorage_(key, value) {
+    if (!key) return false;
+    try {
+      localStorage.setItem(key, value);
+      return true;
+    } catch (error) {
+      warnStorageFailed_();
+      return false;
+    }
+  }
+
+  function removeStorage_(key) {
+    if (!key) return;
+    try {
+      localStorage.removeItem(key);
+    } catch (error) {
+      // Nothing to clean up when the browser store is unavailable.
+    }
+  }
+
+  function warnStorageFailed_() {
+    var message = 'השמירה האוטומטית בדפדפן נכשלה. סנכרנו עכשיו או הורידו גיבוי JSON.';
+    if (sessionActive && el.syncStatus) el.syncStatus.textContent = message;
+    else if (el.fileStatus) el.fileStatus.textContent = message;
+  }
+
+  function persist() {
+    if (!state || !STORAGE_KEY) return;
+    syncStationIndexes_();
+    state.updatedAt = Date.now();
+    writeStorage_(STORAGE_KEY, JSON.stringify(state));
+  }
+
+  function showSavedResume() {
+    var saved = readSaved();
+    if (!saved) {
+      el.resumeBox.classList.add('hidden');
+      el.resumeBox.innerHTML = '';
+      return;
+    }
+    var name = (saved.source && saved.source.fileName) || '';
+    el.resumeBox.classList.remove('hidden');
+    el.resumeBox.innerHTML =
+      '<div><strong>יש סשן שלא הסתיים במחשב הזה</strong>' +
+      (name ? '<div class="muted">' + ltr(name) + '</div>' : '') + '</div>' +
+      '<div class="row">' +
+      '<button type="button" class="btn btn-primary" id="btnResume">המשך הסשן</button>' +
+      '<button type="button" class="btn btn-ghost" id="btnDiscard">מחיקה</button>' +
+      '</div>';
+    document.getElementById('btnResume').addEventListener('click', function () {
+      startSession(saved);
+    });
+    document.getElementById('btnDiscard').addEventListener('click', function () {
+      askConfirm({
+        title: 'למחוק את הסשן השמור?',
+        html: 'כל מה שנרשם במחשב הזה ולא סונכרן יימחק.',
+        ok: 'מחיקה',
+        danger: true,
+        onOk: function () {
+          removeStorage_(STORAGE_KEY);
+          showSavedResume();
+        }
+      });
+    });
+  }
+
+  function showMissingContext() {
+    if (el.fileList) el.fileList.innerHTML = '';
+    if (el.resumeBox) el.resumeBox.classList.add('hidden');
+    if (el.stationSetup) el.stationSetup.classList.add('hidden');
+    if (el.fileStatus) {
+      el.fileStatus.textContent = 'פתחו את מעקב ההקרבה מהקישור שבראש גיליון הניסוי.';
+    }
+  }
+
+  function loadFileList() {
+    el.fileStatus.textContent = 'טוען קבצים…';
+    el.fileList.innerHTML = '';
+    gasRun('listPlanningFiles').then(function (files) {
+      renderFileList(files || []);
+    }).catch(function (error) {
+      el.fileStatus.textContent = error && error.message
+        ? error.message
+        : 'לא הצלחנו לטעון את רשימת הגיליונות. בדקו את החיבור ונסו שוב.';
+    });
+  }
+
+  function renderFileList(files) {
+    if (!files.length) {
+      el.fileStatus.textContent = 'לא נמצאו בתיקייה גיליונות תכנון (EXP_).';
+      return;
+    }
+    el.fileStatus.textContent = 'בחרו גיליון תכנון:';
+    el.fileList.innerHTML = files.map(function (file) {
+      var when = formatDateTime(file.lastUpdated);
+      return '<button type="button" class="file-btn" data-file-id="' + escapeHtml(file.id) + '">' +
+        '<strong>' + ltr(file.name) + '</strong>' +
+        '<small>' + escapeHtml(when) + '</small></button>';
+    }).join('');
+    el.fileList.querySelectorAll('[data-file-id]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        pickFile(btn.getAttribute('data-file-id'));
+      });
+    });
+  }
+
+  function pickFile(fileId) {
+    el.fileStatus.textContent = 'טוען עכברים…';
+    gasRun('loadPlanningSheet', trackerAuthFields_({
+      fileId: fileId,
+      spreadsheetId: fileId || pipeline.spreadsheetId || ''
+    })).then(function (source) {
+      var saved = readSaved();
+      if (saved && saved.miceById) {
+        var merged = hydrateState(mergeMiceIntoState(saved, source));
+        writeStorage_(STORAGE_KEY, JSON.stringify(merged));
+        showSavedResume();
+      }
+      pendingSource = source;
+      setupCount = STATION_MIN;
+      setupStudents = [];
+      renderStationSetup();
+    }).catch(function (error) {
+      el.fileStatus.textContent = error && error.message ? error.message : 'טעינת הגיליון נכשלה.';
+    });
+  }
+
+  function refreshFromSheet() {
+    if (!pipeline.spreadsheetId || refreshing) return;
+    refreshing = true;
+    if (el.syncStatus) el.syncStatus.textContent = 'מרענן מגיליון התכנון…';
+    if (el.fileStatus && !sessionActive) el.fileStatus.textContent = 'מרענן מגיליון התכנון…';
+    gasRun('loadPlanningSheet', trackerAuthFields_({
+      fileId: pipeline.spreadsheetId,
+      spreadsheetId: pipeline.spreadsheetId
+    })).then(function (source) {
+      refreshing = false;
+      if (state && sessionActive) {
+        state = hydrateState(mergeMiceIntoState(state, source));
+        persist();
+        renderAll();
+        if (el.syncStatus) el.syncStatus.textContent = 'הנתונים מגיליון התכנון עודכנו.';
+        return;
+      }
+      var saved = readSaved();
+      if (saved && saved.miceById) {
+        var merged = hydrateState(mergeMiceIntoState(saved, source));
+        writeStorage_(STORAGE_KEY, JSON.stringify(merged));
+        showSavedResume();
+      }
+      pendingSource = source;
+      if (el.fileStatus) el.fileStatus.textContent = 'הנתונים מגיליון התכנון עודכנו.';
+      renderStationSetup();
+    }).catch(function (error) {
+      refreshing = false;
+      var message = error && error.message ? error.message : 'רענון גיליון התכנון נכשל.';
+      if (el.syncStatus && sessionActive) el.syncStatus.textContent = message;
+      if (el.fileStatus && !sessionActive) el.fileStatus.textContent = message;
+    });
+  }
+
+  function mouseIdentity_(mouse) {
+    var cage = String((mouse && mouse.cage) || '').trim().toLowerCase();
+    var pyrat = String((mouse && mouse.pyrat) || '').trim().toLowerCase();
+    var tag = String((mouse && mouse.tag) || '').trim().toLowerCase();
+    var no = String((mouse && (mouse.mouseNo || mouse.id)) || '').trim().toLowerCase();
+    if (cage && pyrat) return 'c:' + cage + '|p:' + pyrat;
+    if (cage && tag && no) return 'c:' + cage + '|t:' + tag + '|n:' + no;
+    if (cage && no) return 'c:' + cage + '|n:' + no;
+    if (pyrat) return 'p:' + pyrat;
+    return 'row:' + String((mouse && mouse.sheetRow) || '') + '|n:' + no;
+  }
+
+  function hasRecordedWork_(mouse) {
+    if (!mouse) return false;
+    if (mouse.status && mouse.status !== 'queued') return true;
+    return hasRecordedData_(mouse);
+  }
+
+  /** Anything typed or stamped on the mouse, regardless of where it sits. */
+  function hasRecordedData_(mouse) {
+    if (!mouse) return false;
+    if (mouse.sacTime || mouse.bloodTime || mouse.generalNotes || mouse.notes) return true;
+    if ((mouse.selectedOrgans || []).length) return true;
+    if ((mouse.pathology || []).length) return true;
+    if ((mouse.internalSwaps || []).length || (mouse.crossSwaps || []).length) return true;
+    var organs = mouse.organs || {};
+    var name;
+    for (name in organs) {
+      if (!Object.prototype.hasOwnProperty.call(organs, name)) continue;
+      if (organs[name] && (organs[name].missing || organs[name].pfa)) return true;
+    }
+    var weights = mouse.weights || {};
+    var key;
+    for (key in weights) {
+      if (!Object.prototype.hasOwnProperty.call(weights, key)) continue;
+      if (String(weights[key] || '').trim()) return true;
+    }
+    return false;
+  }
+
+  function copyRecorded_(target, prev) {
+    var weights = target.weights || {};
+    var prevWeights = prev.weights || {};
+    var key;
+    for (key in prevWeights) {
+      if (!Object.prototype.hasOwnProperty.call(prevWeights, key)) continue;
+      if (String(prevWeights[key] || '').trim()) weights[key] = prevWeights[key];
+    }
+    target.weights = weights;
+    target.status = prev.status || target.status;
+    target.sacTime = prev.sacTime || '';
+    target.bloodTime = prev.bloodTime || '';
+    target.selectedOrgans = (prev.selectedOrgans || []).slice();
+    target.organs = prev.organs || target.organs;
+    target.pathology = prev.pathology || [];
+    target.internalSwaps = prev.internalSwaps || [];
+    target.crossSwaps = prev.crossSwaps || [];
+    target.generalNotes = prev.generalNotes || '';
+    target.notes = prev.notes || '';
+    target.student = prev.student || '';
+    target.stationIndex = prev.stationIndex == null || prev.stationIndex === '' ? null : Number(prev.stationIndex);
+  }
+
+  function mergeMiceIntoState(baseState, source) {
+    var stationCount = baseState.stationCount || STATION_MIN;
+    var students = baseState.stationStudents || [];
+    var fresh = createState(source, stationCount, students);
+    var oldByKey = {};
+    Object.keys(baseState.miceById || {}).forEach(function (id) {
+      var mouse = baseState.miceById[id];
+      oldByKey[mouseIdentity_(mouse)] = mouse;
+    });
+    var consumed = {};
+    Object.keys(fresh.miceById).forEach(function (id) {
+      var mouse = fresh.miceById[id];
+      var key = mouseIdentity_(mouse);
+      var prev = oldByKey[key];
+      if (!prev || !hasRecordedWork_(prev)) return;
+      consumed[key] = true;
+      copyRecorded_(mouse, prev);
+    });
+    Object.keys(baseState.miceById || {}).forEach(function (id) {
+      var mouse = baseState.miceById[id];
+      var key = mouseIdentity_(mouse);
+      if (consumed[key] || !hasRecordedWork_(mouse)) return;
+      if (!fresh.miceById[mouse.id]) fresh.miceById[mouse.id] = mouse;
+    });
+    fresh.stationSlots = [];
+    var oldSlots = baseState.stationSlots || [];
+    var s;
+    for (s = 0; s < fresh.stationCount; s++) {
+      var slot = oldSlots[s];
+      fresh.stationSlots.push(slot && fresh.miceById[String(slot)] ? slot : null);
+    }
+    var inStation = {};
+    fresh.stationSlots.forEach(function (id, index) {
+      if (!id || !fresh.miceById[String(id)]) return;
+      inStation[String(id)] = true;
+      fresh.miceById[String(id)].stationIndex = index;
+    });
+    Object.keys(fresh.miceById).forEach(function (id) {
+      var mouse = fresh.miceById[id];
+      if (!mouse || mouse.status !== 'active' || inStation[String(id)]) return;
+      var idx = mouse.stationIndex == null || mouse.stationIndex === '' ? -1 : Number(mouse.stationIndex);
+      if (idx >= 0 && idx < fresh.stationCount && !fresh.stationSlots[idx]) {
+        fresh.stationSlots[idx] = String(id);
+        inStation[String(id)] = true;
+        mouse.stationIndex = idx;
+        return;
+      }
+      mouse.status = 'queued';
+      mouse.stationIndex = null;
+    });
+    var order = [];
+    (baseState.queueOrder || []).forEach(function (id) {
+      var mouse = fresh.miceById[id];
+      if (!mouse || mouse.status !== 'queued' || inStation[String(id)] || order.indexOf(id) >= 0) return;
+      order.push(id);
+    });
+    Object.keys(fresh.miceById).forEach(function (id) {
+      var mouse = fresh.miceById[id];
+      if (mouse.status !== 'queued' || inStation[String(id)] || order.indexOf(id) >= 0) return;
+      order.push(id);
+    });
+    fresh.queueOrder = order;
+    fresh.iceTimers = baseState.iceTimers || [];
+    fresh.exported = !!baseState.exported;
+    fresh.startedAtMs = baseState.startedAtMs || Date.now();
+    fresh.completedAtMs = baseState.completedAtMs || null;
+    fresh.exportFileId = baseState.exportFileId || '';
+    fresh.exportUrl = baseState.exportUrl || '';
+    fresh.exportFileName = baseState.exportFileName || '';
+    fresh.lastSyncOk = typeof baseState.lastSyncOk === 'undefined' ? null : baseState.lastSyncOk;
+    fresh.source = source;
+    fresh.updatedAt = Date.now();
+    return fresh;
+  }
+
+  function hideStationSetup() {
+    pendingSource = null;
+    if (el.stationSetup) el.stationSetup.classList.add('hidden');
+    if (el.fileList) el.fileList.classList.remove('hidden');
+    if (el.fileStatus) el.fileStatus.classList.remove('hidden');
+  }
+
+  function renderStationSetup() {
+    if (!pendingSource || !el.stationSetup) return;
+    el.fileList.classList.add('hidden');
+    el.fileStatus.classList.add('hidden');
+    el.stationSetup.classList.remove('hidden');
+    el.stationSetupFile.textContent = pendingSource.fileName || 'גיליון תכנון';
+    var counts = '';
+    for (var n = STATION_MIN; n <= STATION_MAX; n++) {
+      counts += '<button type="button" class="count-btn' + (n === setupCount ? ' is-on' : '') +
+        '" data-count="' + n + '" aria-pressed="' + (n === setupCount ? 'true' : 'false') + '">' + n + '</button>';
+    }
+    el.stationCountBtns.innerHTML = counts;
+    el.stationCountBtns.querySelectorAll('[data-count]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        setupCount = Number(btn.getAttribute('data-count'));
+        renderStationSetup();
+      });
+    });
+    var students = pendingSource.students || [];
+    ensureStudentList_(students);
+    var fields = '';
+    for (var i = 0; i < setupCount; i++) {
+      var selected = setupStudents[i] || '';
+      fields += '<label class="field">תחנה ' + (i + 1) +
+        '<input type="text" autocomplete="off" placeholder="שם" data-setup-slot="' + i +
+        '" list="station-student-list" value="' + escapeHtml(selected) + '"></label>';
+    }
+    el.stationAssign.innerHTML = fields;
+    el.stationAssign.querySelectorAll('[data-setup-slot]').forEach(function (input) {
+      input.addEventListener('input', function () {
+        setupStudents[Number(input.getAttribute('data-setup-slot'))] = input.value;
+        refreshStartButton();
+      });
+    });
+    refreshStartButton();
+  }
+
+  function refreshStartButton() {
+    if (!el.btnStartStations) return;
+    var ready = true;
+    for (var i = 0; i < setupCount; i++) {
+      if (!String(setupStudents[i] || '').trim()) ready = false;
+    }
+    el.btnStartStations.disabled = !ready;
+  }
+
+  function confirmStationSetup() {
+    if (!pendingSource) return;
+    var names = [];
+    for (var i = 0; i < setupCount; i++) {
+      if (!String(setupStudents[i] || '').trim()) return;
+      names.push(String(setupStudents[i]).trim());
+    }
+    var source = pendingSource;
+    pendingSource = null;
+    hideStationSetup();
+    startSession(createState(source, setupCount, names));
+    fillEmptyStations_();
+  }
+
+  /** A new session starts with every station holding the next queued mouse, like "save and next". */
+  function fillEmptyStations_() {
+    if (!state) return;
+    for (var i = 0; i < stationCount(); i++) {
+      if (!state.stationSlots[i]) pullNextInto(i);
+    }
+    persist();
+    renderAll();
+  }
+
+  function createState(source, stationCount, stationStudents) {
+    stationCount = stationCount || STATION_MIN;
+    stationStudents = stationStudents || [];
+    var miceById = {};
+    var queueOrder = [];
+    var chips = source.chips || [];
+    var fields = source.weightFields || [];
+    (source.mice || []).forEach(function (raw) {
+      var id = String(raw.mouseNo || raw.id);
+      var organs = {};
+      chips.forEach(function (chip) {
+        organs[chip] = { missing: false, pfa: false };
+      });
+      var weights = {};
+      fields.forEach(function (field) {
+        var seeded = raw.weights && raw.weights[field.key] != null ? String(raw.weights[field.key]) : '';
+        weights[field.key] = seeded;
+      });
+      miceById[id] = {
+        id: id,
+        mouseNo: id,
+        pyrat: raw.pyrat || '',
+        tag: raw.tag || '',
+        sex: raw.sex || '',
+        genotype: raw.genotype || '',
+        cage: raw.cage || '',
+        age: raw.age || '',
+        treatment: raw.treatment || '',
+        sheetRow: raw.sheetRow || null,
+        cells: raw.cells || {},
+        weights: weights,
+        status: 'queued',
+        sacTime: '',
+        bloodTime: '',
+        selectedOrgans: [],
+        organs: organs,
+        pathology: [],
+        internalSwaps: [],
+        crossSwaps: [],
+        generalNotes: '',
+        notes: '',
+        student: ''
+      };
+      queueOrder.push(id);
+    });
+    var slots = [];
+    var names = [];
+    for (var s = 0; s < stationCount; s++) {
+      slots.push(null);
+      names.push(stationStudents[s] || '');
+    }
+    return {
+      source: source,
+      miceById: miceById,
+      stationCount: stationCount,
+      stationStudents: names,
+      stationSlots: slots,
+      iceTimers: [],
+      queueOrder: queueOrder,
+      exported: false,
+      startedAtMs: Date.now(),
+      completedAtMs: null,
+      exportFileId: '',
+      exportUrl: '',
+      exportFileName: '',
+      lastSyncOk: null,
+      updatedAt: Date.now()
+    };
+  }
+
+  function hydrateState(nextState) {
+    if (!nextState.startedAtMs) nextState.startedAtMs = Date.now();
+    if (!nextState.exportFileId) nextState.exportFileId = '';
+    if (!nextState.exportUrl) nextState.exportUrl = '';
+    if (!nextState.exportFileName) nextState.exportFileName = '';
+    if (typeof nextState.lastSyncOk === 'undefined') nextState.lastSyncOk = null;
+    var count = Number(nextState.stationCount) || (nextState.stationSlots || []).length || STATION_MIN;
+    if (count < STATION_MIN) count = STATION_MIN;
+    if (count > STATION_MAX) count = STATION_MAX;
+    nextState.stationCount = count;
+    if (!Array.isArray(nextState.stationStudents)) nextState.stationStudents = [];
+    if (!Array.isArray(nextState.stationSlots)) nextState.stationSlots = [];
+    while (nextState.stationStudents.length < count) nextState.stationStudents.push('');
+    while (nextState.stationSlots.length < count) nextState.stationSlots.push(null);
+    nextState.stationStudents = nextState.stationStudents.slice(0, count);
+    nextState.stationSlots = nextState.stationSlots.slice(0, count);
+    var fields = (nextState.source && nextState.source.weightFields) || [];
+    Object.keys(nextState.miceById || {}).forEach(function (id) {
+      normalizeMouse(nextState.miceById[id], fields);
+    });
+    return nextState;
+  }
+
+  function normalizeMouse(mouse, fields) {
+    if (!mouse.organs) mouse.organs = {};
+    Object.keys(mouse.organs).forEach(function (name) {
+      mouse.organs[name] = readOrgan(mouse, name);
+    });
+    mouse.pathology = (mouse.pathology || []).map(function (item) {
+      if (item && Array.isArray(item.tags)) {
+        return {
+          organ: item.organ,
+          tags: item.tags.slice(),
+          text: item.text || '',
+          pfa: !!item.pfa
+        };
+      }
+      return {
+        organ: item && item.organ,
+        tags: item && item.type ? [item.type] : [],
+        text: (item && item.text) || '',
+        pfa: !!(item && item.pfa)
+      };
+    });
+    if (!Array.isArray(mouse.selectedOrgans)) mouse.selectedOrgans = [];
+    if (!mouse.weights || typeof mouse.weights !== 'object') mouse.weights = {};
+    fields.forEach(function (field) {
+      if (mouse.weights[field.key] == null) mouse.weights[field.key] = '';
+    });
+    if (mouse.generalNotes == null) mouse.generalNotes = '';
+    if (!mouse.cells) mouse.cells = {};
+    if (!Array.isArray(mouse.internalSwaps)) mouse.internalSwaps = [];
+    if (!Array.isArray(mouse.crossSwaps)) mouse.crossSwaps = [];
+    if (mouse.sheetRow == null) mouse.sheetRow = null;
+    if (mouse.student == null) mouse.student = '';
+  }
+
+  function hasBloodColumn() {
+    return !!(state && state.source && state.source.hasBloodColumn);
+  }
+
+  function stationCount() {
+    return state && state.stationCount ? state.stationCount : STATION_MIN;
+  }
+
+  function startSession(nextState) {
+    unlockAudio();
+    completionSyncFired = false;
+    state = hydrateState(nextState);
+    sessionActive = true;
+    persist();
+    el.setup.classList.add('hidden');
+    el.app.classList.remove('hidden');
+    startWakeLock();
+    startTicks();
+    renderAll();
+    tickIce(true);
+  }
+
+  function endSession(clearStorage) {
+    sessionActive = false;
+    completionSyncFired = false;
+    stopTicks();
+    stopWakeLock();
+    clearToast_();
+    closeModal();
+    if (clearStorage) removeStorage_(STORAGE_KEY);
+    if (clearStorage) removeStorage_(LEGACY_STORAGE_KEY);
+    state = null;
+    el.app.classList.add('hidden');
+    el.setup.classList.remove('hidden');
+    if (el.completeScreen) {
+      el.completeScreen.classList.add('hidden');
+      el.completeScreen.setAttribute('aria-hidden', 'true');
+    }
+    el.syncStatus.textContent = '';
+    if (!pipeline.spreadsheetId) {
+      showMissingContext();
+      return;
+    }
+    showSavedResume();
+    pickFile(pipeline.spreadsheetId);
+  }
+
+  function mouseById(id) {
+    return state && state.miceById ? state.miceById[String(id)] : null;
+  }
+
+  function allMice() {
+    if (!state) return [];
+    return Object.keys(state.miceById).map(function (id) { return state.miceById[id]; });
+  }
+
+  function isTerminal(mouse) {
+    return !!(mouse && (mouse.status === 'done' || mouse.status === 'missing'));
+  }
+
+  function sessionComplete() {
+    var mice = allMice();
+    return mice.length > 0 && mice.every(isTerminal);
+  }
+
+  function renderAll() {
+    if (!state) return;
+    var meta = (state.source && state.source.meta) || {};
+    var source = state.source || {};
+    var title = meta['Experiment / Protocol'] || source.projectName || source.fileName || 'סשן';
+    el.expTitle.textContent = title;
+    var student = source.studentName || meta.Researcher || '';
+    var project = source.projectName || '';
+    var bits = [];
+    if (student) bits.push(student);
+    if (project && project !== title) bits.push(project);
+    if (meta['Sacrifice date']) bits.push(meta['Sacrifice date']);
+    el.expMeta.textContent = bits.map(iso).join(' · ');
+    var sheetUrl = source.spreadsheetUrl || '';
+    if (el.expSheetLink) {
+      if (sheetUrl) {
+        el.expSheetLink.href = sheetUrl;
+        el.expSheetLink.classList.remove('hidden');
+      } else {
+        el.expSheetLink.classList.add('hidden');
+      }
+    }
+    var done = allMice().filter(isTerminal).length;
+    el.progressLabel.innerHTML = '<bdi dir="ltr"><strong>' + done + '</strong> / ' + allMice().length + '</bdi> הושלמו';
+    if (el.board) el.board.classList.toggle('no-blood', !hasBloodColumn());
+    renderIce();
+    renderStations();
+    renderQueue();
+    renderComplete();
+    if (sessionComplete() && !completionSyncFired) {
+      if (!state.completedAtMs) state.completedAtMs = Date.now();
+      completionSyncFired = true;
+      persist();
+      renderComplete();
+      onSync({ auto: true });
+    }
+  }
+
+  function remainingMs(timer) {
+    return ICE_MS - (Date.now() - Number(timer.startedAtMs || 0));
+  }
+
+  function formatCountdown(ms) {
+    var left = Math.max(0, ms);
+    var totalSec = Math.floor(left / 1000);
+    var min = Math.floor(totalSec / 60);
+    var sec = totalSec % 60;
+    return String(min) + ':' + String(sec).padStart(2, '0');
+  }
+
+  function iceClass(ms) {
+    if (ms <= 0) return 'expired';
+    if (ms <= ORANGE_MS) return 'warn';
+    return 'ok';
+  }
+
+  function iceMarkup() {
+    var timers = (state.iceTimers || []).filter(function (timer) { return !timer.dismissed; });
+    if (!timers.length) return '<div class="muted">אין דגימות דם שממתינות לקרח.</div>';
+    return timers.map(function (timer) {
+      var mouse = mouseById(timer.mouseId);
+      var ms = remainingMs(timer);
+      var no = mouse ? String(mouse.mouseNo) : timer.mouseId;
+      var tag = mouse && mouse.tag ? mouse.tag : '';
+      return '<article class="ice-card ' + iceClass(ms) + '">' +
+        '<div class="ice-id"><span class="ice-no">' + ltr('#' + no) + '</span>' +
+        (tag ? '<span class="ice-tag">' + ltr(tag) + '</span>' : '') + '</div>' +
+        '<div class="time">' + ltr(formatCountdown(ms)) + '</div>' +
+        '<button type="button" class="ice-dismiss" data-action="ice-dismiss" data-mouse-id="' +
+        escapeHtml(timer.mouseId) + '">הועבר לקרח</button></article>';
+    }).join('');
+  }
+
+  function renderIce() {
+    if (!state) return;
+    var html = iceMarkup();
+    if (el.iceList) el.iceList.innerHTML = html;
+    if (el.completeIce && el.completeScreen && !el.completeScreen.classList.contains('hidden')) {
+      el.completeIce.innerHTML = html;
+    }
+  }
+
+  function dragHandleHtml() {
+    return '<span class="drag-handle" title="גרור לשיבוץ או העברת תחנה" aria-label="גרור לשיבוץ או העברת תחנה">⠿</span>';
+  }
+
+  function routeMenuHtml(mouseId, slot) {
+    var html = '<select class="station-route" data-mouse-id="' + escapeHtml(mouseId) + '" aria-label="תחנה" title="תחנה">';
+    html += '<option value="queue"' + (slot < 0 ? ' selected' : '') + '>בתור</option>';
+    var i;
+    for (i = 0; i < stationCount(); i++) {
+      html += '<option value="' + i + '"' + (slot === i ? ' selected' : '') + '>תחנה ' + (i + 1) + '</option>';
+    }
+    html += '</select>';
+    return html;
+  }
+
+  function renderQueue() {
+    var hint = '<div class="drop-hint">שחרר להחזרה להמתנה</div>';
+    var ids = state.queueOrder || [];
+    if (!ids.length) {
+      el.queueList.innerHTML = hint + '<div class="muted">אין עכברים בתור.</div>';
+      return;
+    }
+    el.queueList.innerHTML = hint + ids.map(function (id) {
+      var mouse = mouseById(id);
+      if (!mouse) return '';
+      var meta = [mouse.cage, mouse.pyrat, mouse.genotype].filter(function (part) {
+        return String(part || '').trim();
+      });
+      return '<article class="queue-item" draggable="false" data-mouse-id="' + escapeHtml(id) + '">' +
+        dragHandleHtml() +
+        '<button type="button" class="queue-main" data-action="queue-select" data-mouse-id="' +
+        escapeHtml(id) + '" aria-label="' + escapeHtml('שיבוץ עכבר ' + mouse.mouseNo + ' בתחנה פנויה') + '">' +
+        '<span class="queue-no">' + ltr('#' + mouse.mouseNo) + '</span>' +
+        (mouse.tag ? '<span class="queue-tag">' + ltr(mouse.tag) + '</span>' : '') +
+        (meta.length ? '<span class="queue-meta">' + meta.map(ltr).join('') + '</span>' : '') +
+        '</button>' + routeMenuHtml(id, -1) + '</article>';
+    }).join('');
+  }
+
+  function renderStations() {
+    el.stations.className = 'stations n-' + stationCount();
+    var html = '';
+    for (var i = 0; i < stationCount(); i++) {
+      var id = state.stationSlots[i];
+      var assign = studentSelectHtml(i);
+      var mouse = id ? mouseById(id) : null;
+      var hint = mouse
+        ? 'שחרר להחלפה עם תחנה ' + (i + 1)
+        : 'שחרר לשיבוץ בתחנה ' + (i + 1);
+      html += '<div class="station-slot" data-drop-slot="' + i + '">' + assign;
+      if (!mouse) {
+        html += '<div class="station-empty"><span class="empty-rest">התחנה פנויה. הקישו על עכבר בתור כדי לשבץ אותו כאן.</span>' +
+          '<span class="drop-hint">' + hint + '</span></div>';
+      } else {
+        html += '<div class="drop-hint">' + hint + '</div>' + stationCardHtml(mouse, i);
+      }
+      html += '</div>';
+    }
+    el.stations.innerHTML = html;
+    bindStationInputs();
+  }
+
+  function namesForChip(name) {
+    if (name === 'Brain') return ['Brain'].concat(BRAIN_PARTS);
+    return [name];
+  }
+
+  function readOrgan(mouse, name) {
+    var value = mouse && mouse.organs ? mouse.organs[name] : null;
+    if (!value) return { missing: false, pfa: false };
+    if (typeof value !== 'object') {
+      return { missing: value === 'missing', pfa: value === 'pfa' };
+    }
+    return { missing: !!value.missing, pfa: !!value.pfa };
+  }
+
+  function ensureOrgan(mouse, name) {
+    if (!mouse.organs) mouse.organs = {};
+    var current = readOrgan(mouse, name);
+    mouse.organs[name] = current;
+    return current;
+  }
+
+  function chipVisual(mouse, name) {
+    var names = namesForChip(name);
+    var missing = false;
+    var path = false;
+    var swap = false;
+    names.forEach(function (organName) {
+      var organ = readOrgan(mouse, organName);
+      if (organ.missing) missing = true;
+      if (organ.pfa) path = true;
+      (mouse.pathology || []).forEach(function (item) {
+        if (item.organ !== organName) return;
+        path = true;
+      });
+      (mouse.internalSwaps || []).forEach(function (swapItem) {
+        if (swapItem.a === organName || swapItem.b === organName) swap = true;
+      });
+      (mouse.crossSwaps || []).forEach(function (swapItem) {
+        if (swapItem.tissue === organName) swap = true;
+      });
+    });
+    return {
+      missing: missing,
+      path: path,
+      swap: swap,
+      selected: (mouse.selectedOrgans || []).indexOf(name) >= 0
+    };
+  }
+
+  function factHtml(label, value) {
+    return '<div class="fact"><span class="label">' + escapeHtml(label) + '</span><span class="value">' +
+      ltr(String(value || '').trim() || '—') + '</span></div>';
+  }
+
+  function stationCardHtml(mouse, slot) {
+    var id = escapeHtml(mouse.id);
+    var anyDot = false;
+    var chips = ((state.source && state.source.chips) || []).map(function (name) {
+      var vis = chipVisual(mouse, name);
+      var cls = 'chip';
+      if (vis.selected) cls += ' is-selected';
+      if (vis.missing) cls += ' is-missing';
+      if (vis.path) cls += ' is-path';
+      if (vis.swap) cls += ' is-swap';
+      var dots = '';
+      if (vis.missing) dots += '<i class="dot dot-missing" aria-hidden="true"></i>';
+      if (vis.path) dots += '<i class="dot dot-path" aria-hidden="true"></i>';
+      if (vis.swap) dots += '<i class="dot dot-swap" aria-hidden="true"></i>';
+      if (dots) anyDot = true;
+      return '<button type="button" class="' + cls + '" aria-pressed="' + (vis.selected ? 'true' : 'false') +
+        '" data-chip="' + escapeHtml(name) + '" data-mouse-id="' + id + '"><span class="chip-name" dir="ltr">' +
+        escapeHtml(name) + '</span>' + (dots ? '<span class="dots">' + dots + '</span>' : '') + '</button>';
+    }).join('');
+    var legend = anyDot
+      ? '<div class="legend"><span><i class="dot dot-missing"></i>חסר</span>' +
+        '<span><i class="dot dot-path"></i>פתולוגיה / PFA</span><span><i class="dot dot-swap"></i>החלפה</span></div>'
+      : '';
+
+    var sacCtl = mouse.sacTime
+      ? '<button type="button" class="stamp stamp-sac" data-action="sac" data-mouse-id="' + id +
+        '" title="הקשה תציע להחליף את השעה"><span class="stamp-label">הוקרב בשעה</span>' +
+        '<span class="stamp-time">' + ltr(mouse.sacTime) + '</span></button>'
+      : '<button type="button" class="btn btn-sac" data-action="sac" data-mouse-id="' + id + '">הקרבה עכשיו</button>';
+
+    var bloodCtl = '';
+    if (hasBloodColumn()) {
+      if (mouse.bloodTime && mouse.bloodTime !== 'N/A') {
+        bloodCtl = '<button type="button" class="stamp stamp-blood" data-action="blood" data-mouse-id="' + id +
+          '" title="הקשה תציע להחליף את השעה"><span class="stamp-label">דם נלקח בשעה</span>' +
+          '<span class="stamp-time">' + ltr(mouse.bloodTime) + '</span></button>';
+      } else if (!mouse.sacTime) {
+        bloodCtl = '<button type="button" class="btn btn-blood is-locked" disabled data-action="blood" data-mouse-id="' +
+          id + '">דם (אחרי ההקרבה)</button>';
+      } else {
+        bloodCtl = '<button type="button" class="btn btn-blood" data-action="blood" data-mouse-id="' + id + '">נלקח דם</button>';
+      }
+    }
+
+    var toolDis = (mouse.selectedOrgans || []).length ? '' : ' disabled';
+    var facts = factHtml('כלוב', mouse.cage) + factHtml('סימון אוזן', mouse.tag) + factHtml('PyRAT ID', mouse.pyrat);
+    if (mouse.genotype) facts += factHtml('גנוטיפ', mouse.genotype);
+    if (mouse.treatment) facts += factHtml('טיפול', mouse.treatment);
+
+    return '<article class="station-card" draggable="false" data-slot="' + slot + '" data-mouse-id="' + id + '">' +
+      '<div class="card-top">' +
+      '<div class="card-move">' + dragHandleHtml() + routeMenuHtml(mouse.id, slot) + '</div>' +
+      '<button type="button" class="btn btn-missing" data-action="missing" data-mouse-id="' + id + '">חסר / מת</button>' +
+      '</div>' +
+      '<header class="station-id">' +
+      '<div class="station-id-top"><span class="station-no">' + ltr('#' + mouse.mouseNo) + '</span>' +
+      (mouse.sex ? '<span class="station-sex" dir="ltr">' + escapeHtml(mouse.sex) + '</span>' : '') + '</div>' +
+      '<div class="station-facts">' + facts + '</div>' +
+      '</header>' +
+      '<div class="station-times' + (hasBloodColumn() ? '' : ' times-one') + '">' + sacCtl + bloodCtl + '</div>' +
+      weightFieldsHtml(mouse) +
+      '<section class="anatomy" aria-label="חריגות באיברים">' +
+      '<h3>חריגות באיברים</h3>' +
+      '<p class="hint">רק כשמשהו לא תקין: מסמנים איבר אחד או יותר, ואז בוחרים פעולה. איבר שלא סומן נאסף כרגיל.</p>' +
+      '<div class="chip-grid">' + chips + '</div>' + legend +
+      '<div class="station-tools">' +
+      '<button type="button" class="btn btn-tool" data-action="mark-missing" data-mouse-id="' + id + '"' + toolDis + '>איבר חסר</button>' +
+      '<button type="button" class="btn btn-tool" data-action="swap-internal" data-mouse-id="' + id + '"' + toolDis + '>החלפה פנימית</button>' +
+      '<button type="button" class="btn btn-tool" data-action="swap-cross" data-mouse-id="' + id + '"' + toolDis + '>החלפה בין עכברים</button>' +
+      '<button type="button" class="btn btn-tool" data-action="pathology" data-mouse-id="' + id + '"' + toolDis + '>פתולוגיה / PFA</button>' +
+      '</div>' +
+      '</section>' +
+      '<label class="mouse-notes"><span class="label">הערות כלליות</span>' +
+      '<textarea data-general-notes="1" data-mouse-id="' + id + '">' + escapeHtml(mouse.generalNotes || '') + '</textarea></label>' +
+      '<button type="button" class="btn btn-primary btn-next" data-action="save-next" data-mouse-id="' + id + '">שמור והבא</button>' +
+      '</article>';
+  }
+
+  function weightFieldsHtml(mouse) {
+    var fields = (state.source && state.source.weightFields) || [];
+    if (!fields.length) return '';
+    return '<div class="weight-row">' + fields.map(function (field) {
+      var raw = mouse.weights && mouse.weights[field.key] != null ? String(mouse.weights[field.key]) : '';
+      var draft = weightDraft(raw);
+      var cls = 'weight-field';
+      if (draft.invalid) cls += ' is-invalid';
+      if (draft.value && weightWarn(field, draft.value)) cls += ' is-warn';
+      return '<label class="' + cls + '"><span class="label" dir="auto">' + escapeHtml(field.label) + '</span>' +
+        '<input type="text" inputmode="decimal" autocomplete="off" data-weight-key="' + escapeHtml(field.key) +
+        '" data-mouse-id="' + escapeHtml(mouse.id) + '" value="' + escapeHtml(raw) + '">' +
+        '<span class="unit">' + escapeHtml(field.unit || 'g') + '</span></label>';
+    }).join('') + '</div>';
+  }
+
+  function ensureStudentList_(students) {
+    var list = document.getElementById('station-student-list');
+    if (!list) {
+      list = document.createElement('datalist');
+      list.id = 'station-student-list';
+      document.body.appendChild(list);
+    }
+    var seen = {};
+    var html = '';
+    (students || []).forEach(function (name) {
+      var text = String(name || '').trim();
+      if (!text || seen[text]) return;
+      seen[text] = true;
+      html += '<option value="' + escapeHtml(text) + '"></option>';
+    });
+    list.innerHTML = html;
+  }
+
+  function studentSelectHtml(slot) {
+    var selected = (state.stationStudents && state.stationStudents[slot]) || '';
+    var students = (state.source && state.source.students) || [];
+    ensureStudentList_(students);
+    return '<label class="station-student"><span class="label">תחנה ' + (slot + 1) + '</span>' +
+      '<input type="text" autocomplete="off" placeholder="שם" data-station-slot="' + slot +
+      '" list="station-student-list" value="' + escapeHtml(selected) + '"></label>';
+  }
+
+  function bindStationInputs() {
+    el.stations.querySelectorAll('[data-station-slot]').forEach(function (input) {
+      input.addEventListener('input', onStationStudent);
+      input.addEventListener('change', onStationStudent);
+      input.addEventListener('click', function (event) { event.stopPropagation(); });
+    });
+    el.stations.querySelectorAll('.chip').forEach(function (chip) {
+      chip.addEventListener('click', onChipClick);
+    });
+    el.stations.querySelectorAll('[data-weight-key]').forEach(function (input) {
+      input.addEventListener('input', onWeightInput);
+      input.addEventListener('click', function (event) { event.stopPropagation(); });
+    });
+    el.stations.querySelectorAll('[data-general-notes]').forEach(function (input) {
+      input.addEventListener('input', onNotesInput);
+      input.addEventListener('click', function (event) { event.stopPropagation(); });
+    });
+  }
+
+  function onStationStudent(event) {
+    var slot = Number(event.target.getAttribute('data-station-slot'));
+    if (!state.stationStudents) state.stationStudents = [];
+    state.stationStudents[slot] = event.target.value;
+    var mouseId = state.stationSlots[slot];
+    var mouse = mouseId ? mouseById(mouseId) : null;
+    if (mouse && mouse.status === 'active') mouse.student = event.target.value;
+    persist();
+  }
+
+  function onChipClick(event) {
+    var mouseId = event.currentTarget.getAttribute('data-mouse-id');
+    var organ = event.currentTarget.getAttribute('data-chip');
+    toggleSelected(mouseId, organ);
+  }
+
+  function toggleSelected(mouseId, organ) {
+    var mouse = mouseById(mouseId);
+    if (!mouse || !organ) return;
+    if (!Array.isArray(mouse.selectedOrgans)) mouse.selectedOrgans = [];
+    var index = mouse.selectedOrgans.indexOf(organ);
+    if (index >= 0) mouse.selectedOrgans.splice(index, 1);
+    else mouse.selectedOrgans.push(organ);
+    persist();
+    renderStations();
+  }
+
+  function selectedOrgans(mouse) {
+    return mouse && Array.isArray(mouse.selectedOrgans) ? mouse.selectedOrgans.slice() : [];
+  }
+
+  function requireSelection(mouse) {
+    var selected = selectedOrgans(mouse);
+    if (!selected.length) {
+      el.syncStatus.textContent = 'קודם מסמנים איבר אחד או יותר.';
+      return null;
+    }
+    return selected;
+  }
+
+  function onAppClick(event) {
+    var btn = event.target.closest('[data-action]');
+    if (!btn || !state) return;
+    if (btn.disabled) return;
+    var action = btn.getAttribute('data-action');
+    var mouseId = btn.getAttribute('data-mouse-id');
+    if (action === 'queue-select') selectFromQueue(mouseId);
+    else if (action === 'ice-dismiss') dismissIce(mouseId);
+    else if (action === 'sac') stampSac(mouseId);
+    else if (action === 'blood') stampBlood(mouseId);
+    else if (action === 'missing') markMissing(mouseId);
+    else if (action === 'save-next') saveAndNext(mouseId);
+    else if (action === 'mark-missing') markOrgansMissing(mouseId);
+    else if (action === 'swap-internal') openInternalSwap(mouseId);
+    else if (action === 'swap-cross') openCrossSwap(mouseId);
+    else if (action === 'pathology') openPathology(mouseId);
+    else if (action === 'view-sheet') openSyncedSheet();
+  }
+
+  function firstEmptySlot() {
+    for (var i = 0; i < stationCount(); i++) {
+      if (!state.stationSlots[i]) return i;
+    }
+    return -1;
+  }
+
+  function slotOfMouse(mouseId) {
+    for (var i = 0; i < stationCount(); i++) {
+      if (String(state.stationSlots[i]) === String(mouseId)) return i;
+    }
+    return -1;
+  }
+
+  function selectFromQueue(mouseId) {
+    var mouse = mouseById(mouseId);
+    if (!mouse || mouse.status !== 'queued') return;
+    var slot = firstEmptySlot();
+    if (slot < 0) {
+      el.syncStatus.textContent = 'כל התחנות תפוסות.';
+      return;
+    }
+    routeMouse_(mouseId, { type: 'slot', index: slot });
+  }
+
+  var dragGesture = null;
+  var DRAG_SLOP_PX = 8;
+
+  function interactiveDragTarget_(target) {
+    return !!(target && target.closest && target.closest('input, button, select, textarea, label'));
+  }
+
+  function onDragPointerDown(event) {
+    if (!state || !sessionActive) return;
+    if (event.isPrimary === false) return;
+    if (event.button != null && event.button !== 0) return;
+    var target = event.target;
+    if (!target || !target.closest) return;
+    if (interactiveDragTarget_(target)) return;
+    var handle = target.closest('.drag-handle');
+    if (!handle) return;
+    var card = handle.closest('[data-mouse-id]');
+    if (!card) return;
+    card.setAttribute('draggable', 'true');
+    if (event.cancelable) event.preventDefault();
+    dragGesture = {
+      pointerId: event.pointerId,
+      startX: event.clientX,
+      startY: event.clientY,
+      card: card,
+      mouseId: card.getAttribute('data-mouse-id'),
+      armed: false
+    };
+    try { handle.setPointerCapture(event.pointerId); } catch (err) {}
+  }
+
+  function onDragPointerMove(event) {
+    if (!dragGesture || event.pointerId !== dragGesture.pointerId) return;
+    var dx = event.clientX - dragGesture.startX;
+    var dy = event.clientY - dragGesture.startY;
+    if (!dragGesture.armed) {
+      if (Math.sqrt(dx * dx + dy * dy) < DRAG_SLOP_PX) return;
+      dragGesture.armed = true;
+      dragGesture.card.classList.add('is-drag-source');
+      document.body.classList.add('is-mouse-drag');
+    }
+    if (event.cancelable) event.preventDefault();
+    highlightDrop_(event.clientX, event.clientY);
+  }
+
+  function onDragPointerUp(event) {
+    finishDrag_(event, true);
+  }
+
+  function onDragPointerCancel(event) {
+    finishDrag_(event, false);
+  }
+
+  function finishDrag_(event, commit) {
+    if (!dragGesture) return;
+    if (event && event.pointerId != null && event.pointerId !== dragGesture.pointerId) return;
+    var gesture = dragGesture;
+    dragGesture = null;
+    releaseDragAttribute_();
+    if (gesture.card) gesture.card.classList.remove('is-drag-source');
+    document.body.classList.remove('is-mouse-drag');
+    clearDropOver_();
+    if (!commit || !gesture.armed) return;
+    var zone = dropZoneAt_(event.clientX, event.clientY);
+    if (!zone) return;
+    routeMouse_(gesture.mouseId, zone);
+  }
+
+  function releaseDragAttribute_() {
+    document.querySelectorAll('[data-mouse-id][draggable="true"]').forEach(function (card) {
+      card.setAttribute('draggable', 'false');
+    });
+  }
+
+  function onCardDragStart(event) {
+    var card = event.target && event.target.closest ? event.target.closest('[data-mouse-id]') : null;
+    if (!card || card.getAttribute('draggable') !== 'true') return;
+    event.preventDefault();
+    if (!dragGesture || !dragGesture.armed) card.setAttribute('draggable', 'false');
+  }
+
+  function highlightDrop_(x, y) {
+    clearDropOver_();
+    var zone = dropZoneAt_(x, y);
+    if (!zone) return;
+    var node = zone.type === 'queue'
+      ? el.queueList
+      : el.stations.querySelector('[data-drop-slot="' + zone.index + '"]');
+    if (node) node.classList.add('is-drop-over');
+  }
+
+  function clearDropOver_() {
+    document.querySelectorAll('.is-drop-over').forEach(function (node) {
+      node.classList.remove('is-drop-over');
+    });
+  }
+
+  function dropZoneAt_(x, y) {
+    var stack = document.elementsFromPoint(x, y);
+    var i;
+    for (i = 0; i < stack.length; i++) {
+      var node = stack[i];
+      if (!node || !node.closest) continue;
+      if (node.closest('.is-drag-source')) continue;
+      var slot = node.closest('[data-drop-slot]');
+      if (slot && el.stations && el.stations.contains(slot)) {
+        return { type: 'slot', index: Number(slot.getAttribute('data-drop-slot')) };
+      }
+      if (node.closest('[data-drop-queue]')) return { type: 'queue' };
+    }
+    return null;
+  }
+
+  function onStationRouteChange(event) {
+    var sel = event.target && event.target.closest ? event.target.closest('.station-route') : null;
+    if (!sel || !state || !sessionActive) return;
+    var mouseId = sel.getAttribute('data-mouse-id');
+    if (sel.value === 'queue') routeMouse_(mouseId, { type: 'queue' });
+    else routeMouse_(mouseId, { type: 'slot', index: Number(sel.value) });
+  }
+
+  function queueHas_(mouseId) {
+    return (state.queueOrder || []).some(function (id) { return String(id) === String(mouseId); });
+  }
+
+  function takeQueue_(mouseId) {
+    state.queueOrder = (state.queueOrder || []).filter(function (id) {
+      return String(id) !== String(mouseId);
+    });
+  }
+
+  function routeMouse_(mouseId, dest) {
+    if (!state || !dest) return false;
+    var mouse = mouseById(mouseId);
+    if (!mouse || mouse.status === 'done' || mouse.status === 'missing') return false;
+    var fromSlot = slotOfMouse(mouseId);
+    var fromQueue = fromSlot < 0 && queueHas_(mouseId);
+    if (fromSlot < 0 && !fromQueue) return false;
+    if (dest.type === 'queue') {
+      if (fromSlot < 0) return false;
+      state.stationSlots[fromSlot] = null;
+      mouse.status = 'queued';
+      takeQueue_(mouseId);
+      state.queueOrder.unshift(String(mouse.id));
+      persist();
+      renderAll();
+      return true;
+    }
+    var to = Number(dest.index);
+    if (!(to >= 0) || to >= stationCount() || fromSlot === to) return false;
+    var occupantId = state.stationSlots[to] ? String(state.stationSlots[to]) : '';
+    if (fromSlot >= 0) state.stationSlots[fromSlot] = null;
+    else takeQueue_(mouseId);
+    if (occupantId && occupantId !== String(mouse.id)) {
+      var occupant = mouseById(occupantId);
+      if (fromSlot >= 0) {
+        state.stationSlots[fromSlot] = occupantId;
+        if (occupant && occupant.status !== 'done' && occupant.status !== 'missing') {
+          occupant.status = 'active';
+          occupant.student = (state.stationStudents && state.stationStudents[fromSlot]) || '';
+        }
+      } else if (occupant && occupant.status !== 'done' && occupant.status !== 'missing') {
+        occupant.status = 'queued';
+        takeQueue_(occupantId);
+        state.queueOrder.unshift(occupantId);
+      }
+    }
+    state.stationSlots[to] = String(mouse.id);
+    mouse.status = 'active';
+    mouse.student = (state.stationStudents && state.stationStudents[to]) || '';
+    takeQueue_(mouse.id);
+    persist();
+    renderAll();
+    return true;
+  }
+
+  function syncStationIndexes_() {
+    var seen = {};
+    var i;
+    for (i = 0; i < stationCount(); i++) {
+      var id = state.stationSlots[i] ? String(state.stationSlots[i]) : '';
+      var mouse = id ? state.miceById[id] : null;
+      if (!id || !mouse || seen[id] || mouse.status === 'done' || mouse.status === 'missing') {
+        state.stationSlots[i] = null;
+        if (mouse && (mouse.status === 'done' || mouse.status === 'missing')) mouse.stationIndex = null;
+        continue;
+      }
+      seen[id] = true;
+      mouse.status = 'active';
+      mouse.stationIndex = i;
+      state.stationSlots[i] = id;
+    }
+    var queue = [];
+    (state.queueOrder || []).forEach(function (raw) {
+      var qid = String(raw);
+      var queued = state.miceById[qid];
+      if (!queued || seen[qid] || queue.indexOf(qid) >= 0) return;
+      if (queued.status === 'done' || queued.status === 'missing') {
+        queued.stationIndex = null;
+        return;
+      }
+      queued.status = 'queued';
+      queued.stationIndex = null;
+      queue.push(qid);
+      seen[qid] = true;
+    });
+    Object.keys(state.miceById || {}).forEach(function (id) {
+      if (seen[id]) return;
+      var extra = state.miceById[id];
+      if (!extra || extra.status === 'done' || extra.status === 'missing') {
+        if (extra) extra.stationIndex = null;
+        return;
+      }
+      extra.status = 'queued';
+      extra.stationIndex = null;
+      queue.push(String(id));
+      seen[id] = true;
+    });
+    state.queueOrder = queue;
+  }
+
+  function pullNextInto(slot) {
+    var nextId = state.queueOrder.length ? state.queueOrder[0] : null;
+    if (!nextId) {
+      state.stationSlots[slot] = null;
+      return;
+    }
+    state.queueOrder = state.queueOrder.slice(1);
+    var mouse = mouseById(nextId);
+    if (mouse) {
+      mouse.status = 'active';
+      mouse.student = state.stationStudents[slot] || '';
+    }
+    state.stationSlots[slot] = String(nextId);
+  }
+
+  function stampNow() {
+    var d = new Date();
+    return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
+  }
+
+  function stampSac(mouseId, confirmed) {
+    var mouse = mouseById(mouseId);
+    if (!mouse) return;
+    if (mouse.sacTime && !confirmed) {
+      askConfirm({
+        title: 'להחליף את שעת ההקרבה?',
+        html: 'לעכבר ' + ltr('#' + mouse.mouseNo) + ' כבר נרשמה הקרבה בשעה ' + ltr(mouse.sacTime) +
+          '. להחליף אותה בשעה הנוכחית?',
+        ok: 'החלפת השעה',
+        onOk: function () { stampSac(mouseId, true); }
+      });
+      return;
+    }
+    mouse.sacTime = stampNow();
+    persist();
+    renderStations();
+  }
+
+  function stampBlood(mouseId, confirmed) {
+    var mouse = mouseById(mouseId);
+    if (!hasBloodColumn() || !mouse || !mouse.sacTime) return;
+    if (mouse.bloodTime && mouse.bloodTime !== 'N/A' && !confirmed) {
+      askConfirm({
+        title: 'להחליף את שעת לקיחת הדם?',
+        html: 'לעכבר ' + ltr('#' + mouse.mouseNo) + ' כבר נרשמה לקיחת דם בשעה ' + ltr(mouse.bloodTime) +
+          '. להחליף אותה בשעה הנוכחית?',
+        ok: 'החלפת השעה',
+        onOk: function () { stampBlood(mouseId, true); }
+      });
+      return;
+    }
+    mouse.bloodTime = stampNow();
+    var existing = state.iceTimers.filter(function (timer) {
+      return String(timer.mouseId) === String(mouseId) && !timer.dismissed;
+    })[0];
+    if (!existing) {
+      state.iceTimers.push({
+        mouseId: String(mouseId),
+        startedAtMs: Date.now(),
+        dismissed: false,
+        expiredAlerted: false
+      });
+    }
+    persist();
+    renderAll();
+  }
+
+  function dismissIce(mouseId) {
+    state.iceTimers.forEach(function (timer) {
+      if (String(timer.mouseId) === String(mouseId) && !timer.dismissed) {
+        timer.dismissed = true;
+      }
+    });
+    persist();
+    renderIce();
+  }
+
+  function markOrgansMissing(mouseId) {
+    var mouse = mouseById(mouseId);
+    if (!mouse) return;
+    var selected = requireSelection(mouse);
+    if (!selected) return;
+    selected.forEach(function (name) {
+      var organ = ensureOrgan(mouse, name);
+      organ.missing = !organ.missing;
+    });
+    mouse.selectedOrgans = [];
+    persist();
+    renderStations();
+  }
+
+  /** "Missing / Dead" acts at once (no dialog mid-dissection); a 5-second Undo toast covers a mis-tap. */
+  function markMissing(mouseId) {
+    var mouse = mouseById(mouseId);
+    if (!mouse || isTerminal(mouse)) return;
+    archiveWithUndo_(mouse, 'missing');
+  }
+
+  /** Save & Next without a sacrifice time leaves the sheet row blank, so it asks first. */
+  function saveAndNext(mouseId, confirmed) {
+    var mouse = mouseById(mouseId);
+    if (!mouse || isTerminal(mouse)) return;
+    if (!mouse.sacTime && !confirmed) {
+      askConfirm({
+        title: 'לא נרשמה שעת הקרבה',
+        html: 'לעכבר ' + ltr('#' + mouse.mouseNo) + ' אין שעת הקרבה, והשדה בגיליון יישאר ריק. ' +
+          'אפשר לבטל, להקיש "הקרבה עכשיו", ואז לשמור.',
+        ok: 'לשמור בלי שעה',
+        danger: true,
+        onOk: function () { saveAndNext(mouseId, true); }
+      });
+      return;
+    }
+    archiveWithUndo_(mouse, 'done');
+  }
+
+  function archiveWithUndo_(mouse, status) {
+    var before = {
+      notes: mouse.notes || '',
+      selected: selectedOrgans(mouse),
+      bloodTime: mouse.bloodTime || ''
+    };
+    if (status === 'done' && hasBloodColumn() && !mouse.bloodTime) mouse.bloodTime = 'N/A';
+    archiveMouse(mouse, status);
+    var slot = slotOfMouse(mouse.id);
+    var pulledId = null;
+    if (slot >= 0) {
+      pullNextInto(slot);
+      pulledId = state.stationSlots[slot] ? String(state.stationSlots[slot]) : null;
+    }
+    persist();
+    renderAll();
+    var mouseId = String(mouse.id);
+    var text = 'עכבר ' + iso('#' + mouse.mouseNo) + (status === 'missing' ? ' סומן חסר / מת' : ' נשמר');
+    showToast(text, 'ביטול', function () { undoArchive_(mouseId, slot, pulledId, before); });
+  }
+
+  /**
+   * Puts an archived mouse back. It returns to its station when the station is empty or still holds
+   * the mouse that was pulled in and nothing was recorded on it (that one goes back to the head of
+   * the queue). Otherwise it goes to the head of the queue.
+   */
+  function undoArchive_(mouseId, slot, pulledId, before) {
+    var mouse = mouseById(mouseId);
+    if (!state || !mouse || !isTerminal(mouse)) return false;
+    mouse.notes = before.notes;
+    mouse.selectedOrgans = before.selected;
+    mouse.bloodTime = before.bloodTime;
+    mouse.status = 'queued';
+    state.completedAtMs = null;
+    completionSyncFired = false;
+    var placed = false;
+    if (slot >= 0 && slot < stationCount()) {
+      var current = state.stationSlots[slot] ? String(state.stationSlots[slot]) : '';
+      var pulled = pulledId ? mouseById(pulledId) : null;
+      var pulledUntouched = !!(pulled && current === String(pulledId) && !hasRecordedData_(pulled));
+      if (!current || pulledUntouched) {
+        if (pulledUntouched) {
+          pulled.status = 'queued';
+          pulled.student = '';
+          takeQueue_(pulledId);
+          state.queueOrder.unshift(String(pulledId));
+        }
+        state.stationSlots[slot] = String(mouse.id);
+        mouse.status = 'active';
+        mouse.student = (state.stationStudents && state.stationStudents[slot]) || '';
+        placed = true;
+      }
+    }
+    if (!placed) {
+      takeQueue_(mouse.id);
+      state.queueOrder.unshift(String(mouse.id));
+    }
+    persist();
+    renderAll();
+    return true;
+  }
+
+  function showToast(text, actionLabel, onAction) {
+    clearToast_();
+    if (!el.toast) return;
+    el.toastText.textContent = text;
+    toastCallback = onAction || null;
+    el.toastAction.textContent = actionLabel || '';
+    el.toastAction.classList.toggle('hidden', !onAction);
+    el.toast.classList.remove('hidden');
+    toastTimer = setTimeout(clearToast_, UNDO_MS);
+  }
+
+  function clearToast_() {
+    if (toastTimer) clearTimeout(toastTimer);
+    toastTimer = null;
+    toastCallback = null;
+    if (el.toast) el.toast.classList.add('hidden');
+  }
+
+  function onToastAction() {
+    var callback = toastCallback;
+    clearToast_();
+    if (callback) callback();
+  }
+
+  /** In-page confirm. window.confirm is unreliable inside the Google Sites iframe. */
+  function askConfirm(opts) {
+    openModal(opts.title, '<p>' + opts.html + '</p>', { type: 'confirm', onOk: opts.onOk }, {
+      ok: opts.ok,
+      danger: !!opts.danger
+    });
+  }
+
+  function archiveMouse(mouse, status) {
+    mouse.status = status;
+    mouse.selectedOrgans = [];
+    mouse.notes = generateNotes(mouse);
+  }
+
+  function organOptions() {
+    return ((state.source && state.source.modalOrgans) || (state.source && state.source.chips) || []).slice();
+  }
+
+  function openInternalSwap(mouseId) {
+    var mouse = mouseById(mouseId);
+    if (!mouse) return;
+    var selected = requireSelection(mouse);
+    if (!selected) return;
+    if (selected.length === 2) {
+      if (!applyInternalSwap(mouse, selected[0], selected[1])) return;
+      mouse.selectedOrgans = [];
+      persist();
+      renderStations();
+      return;
+    }
+    var opts = organSelectHtml(organOptions(), 'organA') + organSelectHtml(organOptions(), 'organB');
+    openModal('החלפה פנימית — ' + iso('#' + mouse.mouseNo), opts, { type: 'internal', mouseId: mouseId });
+  }
+
+  function applyInternalSwap(mouse, organA, organB) {
+    if (!organA || !organB || organA === organB) {
+      el.syncStatus.textContent = 'בחרו שני איברים שונים.';
+      return false;
+    }
+    mouse.internalSwaps.push({ a: organA, b: organB });
+    return true;
+  }
+
+  function openCrossSwap(mouseId) {
+    var mouse = mouseById(mouseId);
+    if (!mouse) return;
+    var selected = requireSelection(mouse);
+    if (!selected) return;
+    var others = allMice().filter(function (item) { return String(item.id) !== String(mouseId); });
+    var mouseOpts = others.map(function (item) {
+      return '<option value="' + escapeHtml(item.id) + '">' + escapeHtml(iso('#' + item.mouseNo +
+        (item.tag ? ' ' + item.tag : ''))) + '</option>';
+    }).join('');
+    var body = '<p class="field">רקמות: ' + selected.map(ltr).join(', ') + '</p>' +
+      '<label class="field">העכבר השני<select id="otherMouse">' + mouseOpts + '</select></label>';
+    openModal('החלפה בין עכברים — ' + iso('#' + mouse.mouseNo), body, {
+      type: 'cross',
+      mouseId: mouseId,
+      organs: selected
+    });
+  }
+
+  function openPathology(mouseId) {
+    var mouse = mouseById(mouseId);
+    if (!mouse) return;
+    var selected = requireSelection(mouse);
+    if (!selected) return;
+    var tags = PATHOLOGY_TAGS.map(function (tag) {
+      return '<button type="button" class="tag-btn" aria-pressed="false" data-tag="' + escapeHtml(tag) + '">' + escapeHtml(tag) + '</button>';
+    }).join('');
+    var body = '<p class="field">איברים: ' + selected.map(ltr).join(', ') + '</p>' +
+      '<div class="tag-row" dir="ltr">' + tags + '</div>' +
+      '<label class="field">תיאור<input type="text" id="pathText" autocomplete="off" dir="auto"></label>' +
+      '<label class="check"><input type="checkbox" id="pathPfa"> נשלח ל-PFA</label>';
+    openModal('פתולוגיה / PFA — ' + iso('#' + mouse.mouseNo), body, {
+      type: 'pathology',
+      mouseId: mouseId,
+      organs: selected
+    });
+  }
+
+  function organSelectHtml(organs, id) {
+    var opts = organs.map(function (name) {
+      return '<option value="' + escapeHtml(name) + '">' + escapeHtml(name) + '</option>';
+    }).join('');
+    return '<label class="field">' + (id === 'organB' ? 'איבר ב׳' : (id === 'organA' ? 'איבר א׳' : 'איבר')) +
+      '<select id="' + id + '" dir="ltr">' + opts + '</select></label>';
+  }
+
+  function openModal(title, body, context, buttons) {
+    buttons = buttons || {};
+    if (!modalContext) focusBeforeModal = document.activeElement || null;
+    modalContext = context;
+    el.modalTitle.textContent = title;
+    el.modalBody.innerHTML = body;
+    el.modalSave.textContent = buttons.ok || 'שמירה';
+    el.modalSave.className = 'btn ' + (buttons.danger ? 'btn-danger' : 'btn-primary');
+    el.modalBody.querySelectorAll('.tag-btn').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        var on = btn.classList.toggle('is-on');
+        btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+      });
+    });
+    el.modalRoot.classList.remove('hidden');
+    el.modalRoot.setAttribute('aria-hidden', 'false');
+    // A confirm opens on Cancel so a second accidental tap cannot confirm it.
+    var first = context && context.type === 'confirm'
+      ? el.modalCancel
+      : el.modalBody.querySelector('select, input, button');
+    if (first && first.focus) first.focus();
+  }
+
+  function closeModal() {
+    modalContext = null;
+    el.modalRoot.classList.add('hidden');
+    el.modalRoot.setAttribute('aria-hidden', 'true');
+    el.modalBody.innerHTML = '';
+    var back = focusBeforeModal;
+    focusBeforeModal = null;
+    if (back && back.focus && document.body && document.body.contains && document.body.contains(back)) back.focus();
+  }
+
+  function saveModal() {
+    if (!modalContext) return;
+    if (modalContext.type === 'confirm') {
+      var onOk = modalContext.onOk;
+      closeModal();
+      if (onOk) onOk();
+      return;
+    }
+    var mouse = mouseById(modalContext.mouseId);
+    if (!mouse) {
+      closeModal();
+      return;
+    }
+    if (modalContext.type === 'internal') {
+      if (!applyInternalSwap(mouse, valueOf('organA'), valueOf('organB'))) return;
+      mouse.selectedOrgans = [];
+    } else if (modalContext.type === 'cross') {
+      var other = mouseById(valueOf('otherMouse'));
+      var tissues = modalContext.organs || [];
+      if (!other || !tissues.length) {
+        el.syncStatus.textContent = 'בחרו עכבר אחר.';
+        return;
+      }
+      tissues.forEach(function (tissue) {
+        mouse.crossSwaps.push({ tissue: tissue, otherMouseNo: String(other.mouseNo) });
+        other.crossSwaps.push({ tissue: tissue, otherMouseNo: String(mouse.mouseNo) });
+      });
+      mouse.selectedOrgans = [];
+    } else if (modalContext.type === 'pathology') {
+      var tags = [];
+      el.modalBody.querySelectorAll('.tag-btn.is-on').forEach(function (btn) {
+        tags.push(btn.getAttribute('data-tag'));
+      });
+      var text = valueOf('pathText');
+      var pfa = !!(document.getElementById('pathPfa') && document.getElementById('pathPfa').checked);
+      if (!tags.length && !text && !pfa) {
+        el.syncStatus.textContent = 'הוסיפו תגית, תיאור או PFA.';
+        return;
+      }
+      (modalContext.organs || []).forEach(function (organ) {
+        mouse.pathology.push({ organ: organ, tags: tags.slice(), text: text, pfa: pfa });
+        if (pfa) ensureOrgan(mouse, organ).pfa = true;
+      });
+      mouse.selectedOrgans = [];
+    }
+    persist();
+    closeModal();
+    renderAll();
+  }
+
+  function valueOf(id) {
+    var node = document.getElementById(id);
+    return node ? String(node.value || '').trim() : '';
+  }
+
+  function weightFieldByKey(key) {
+    var fields = (state.source && state.source.weightFields) || [];
+    for (var i = 0; i < fields.length; i++) {
+      if (fields[i].key === key) return fields[i];
+    }
+    return null;
+  }
+
+  function weightDraft(raw) {
+    var text = String(raw || '').trim().replace(',', '.');
+    if (!text) return { empty: true };
+    if (/^\d+\.$/.test(text)) return { draft: true };
+    if (!/^\d+(\.\d+)?$/.test(text)) return { invalid: true };
+    return { value: text };
+  }
+
+  function canonicalWeight(raw) {
+    var draft = weightDraft(raw);
+    return draft.value || '';
+  }
+
+  function weightWarn(field, canonical) {
+    if (!field || !canonical) return false;
+    var num = Number(canonical);
+    if (!isFinite(num)) return false;
+    if (field.min != null && field.min !== '' && num < Number(field.min)) return true;
+    if (field.max != null && field.max !== '' && num > Number(field.max)) return true;
+    return false;
+  }
+
+  function onWeightInput(event) {
+    var input = event.target;
+    var mouse = mouseById(input.getAttribute('data-mouse-id'));
+    var key = input.getAttribute('data-weight-key');
+    if (!mouse || !key) return;
+    if (!mouse.weights) mouse.weights = {};
+    var draft = weightDraft(input.value);
+    var label = input.parentElement;
+    var field = weightFieldByKey(key);
+    label.classList.remove('is-invalid', 'is-warn');
+    if (draft.empty) {
+      mouse.weights[key] = '';
+      persist();
+      return;
+    }
+    if (draft.invalid) {
+      label.classList.add('is-invalid');
+      return;
+    }
+    if (draft.draft) return;
+    mouse.weights[key] = draft.value;
+    if (weightWarn(field, draft.value)) label.classList.add('is-warn');
+    persist();
+  }
+
+  function onNotesInput(event) {
+    var mouse = mouseById(event.target.getAttribute('data-mouse-id'));
+    if (!mouse) return;
+    mouse.generalNotes = event.target.value;
+    if (notesTimer) clearTimeout(notesTimer);
+    notesTimer = setTimeout(function () {
+      notesTimer = null;
+      persist();
+    }, NOTES_DEBOUNCE_MS);
+  }
+
+  function displayOrgan(name) {
+    if (name === 'L-liver' || name === 'L-Liver') return 'Left Liver';
+    return name;
+  }
+
+  function hasPathology(mouse, name) {
+    return (mouse.pathology || []).some(function (item) { return item.organ === name; });
+  }
+
+  function organNoteParts(mouse) {
+    var parts = [];
+    var organs = mouse.organs || {};
+    Object.keys(organs).forEach(function (name) {
+      if (readOrgan(mouse, name).missing) parts.push(displayOrgan(name) + ': Missing');
+    });
+    (mouse.pathology || []).forEach(function (item) {
+      var bits = (item.tags || []).map(function (tag) { return String(tag).toLowerCase(); });
+      if (item.text) bits.push(String(item.text).trim());
+      var detail = bits.filter(Boolean).join(', ');
+      var clause = displayOrgan(item.organ) + ': Pathology' + (detail ? ' (' + detail + ')' : '');
+      if (item.pfa) clause += ', PFA';
+      parts.push(clause);
+    });
+    Object.keys(organs).forEach(function (name) {
+      if (readOrgan(mouse, name).pfa && !hasPathology(mouse, name)) {
+        parts.push(displayOrgan(name) + ': PFA');
+      }
+    });
+    (mouse.internalSwaps || []).forEach(function (swapItem) {
+      parts.push(displayOrgan(swapItem.a) + ': Internal swap with ' + displayOrgan(swapItem.b));
+    });
+    (mouse.crossSwaps || []).forEach(function (swapItem) {
+      parts.push(displayOrgan(swapItem.tissue) + ': Cross swap with #' + swapItem.otherMouseNo);
+    });
+    return parts;
+  }
+
+  function generateNotes(mouse) {
+    if (!mouse) return '';
+    var parts = [];
+    if (mouse.status === 'missing') parts.push('Missing/Dead');
+    organNoteParts(mouse).forEach(function (part) { parts.push(part); });
+    var general = String(mouse.generalNotes || '').trim();
+    if (general) parts.push(general);
+    return parts.join('; ');
+  }
+
+  function exportFields(mouse) {
+    var missing = [];
+    var pfa = [];
+    var organs = mouse.organs || {};
+    Object.keys(organs).forEach(function (name) {
+      var organ = readOrgan(mouse, name);
+      if (organ.missing) missing.push(name);
+      if (organ.pfa) pfa.push(name);
+    });
+    (mouse.pathology || []).forEach(function (item) {
+      if (item.pfa && pfa.indexOf(item.organ) < 0) pfa.push(item.organ);
+    });
+    var pathologyText = (mouse.pathology || []).map(function (item) {
+      var bits = (item.tags || []).slice();
+      if (item.text) bits.push(item.text);
+      return item.organ + ': ' + bits.join(', ');
+    }).join('; ');
+    return {
+      mouseNo: String(mouse.mouseNo),
+      sheetRow: mouse.sheetRow || null,
+      student: mouse.student || '',
+      sacTime: mouse.sacTime || '',
+      bloodTime: mouse.bloodTime || '',
+      status: mouse.status || '',
+      notes: isTerminal(mouse) ? generateNotes(mouse) : '',
+      weights: mouse.weights || {},
+      generalNotes: mouse.generalNotes || '',
+      cells: mouse.cells || {},
+      missingOrgans: missing,
+      pfaOrgans: pfa,
+      pathologyOrgans: (mouse.pathology || []).map(function (item) { return item.organ; }),
+      pathologyTypes: (mouse.pathology || []).map(function (item) {
+        return (item.tags || []).join(', ');
+      }),
+      pathologyText: pathologyText,
+      crossSwaps: (mouse.crossSwaps || []).map(function (swapItem) {
+        return swapItem.tissue + ' with #' + swapItem.otherMouseNo;
+      }),
+      internalSwaps: (mouse.internalSwaps || []).map(function (swapItem) {
+        return swapItem.a + ' with ' + swapItem.b;
+      })
+    };
+  }
+
+  function buildPayload() {
+    return {
+      sourceFileId: state.source.fileId,
+      spreadsheetId: state.source.fileId || pipeline.spreadsheetId || '',
+      sourceFileName: state.source.fileName,
+      folderId: (state.source && state.source.projectFolderId) || pipeline.folderId || '',
+      sig: pipeline.sig || '',
+      exportFileId: state.exportFileId || '',
+      exportUrl: state.exportUrl || '',
+      exportFileName: state.exportFileName || '',
+      meta: state.source.meta || {},
+      mice: allMice().map(exportFields)
+    };
+  }
+
+  function downloadJsonBackup() {
+    if (!state) return;
+    var blob = new Blob([JSON.stringify(buildPayload(), null, 2)], { type: 'application/json;charset=utf-8' });
+    var url = URL.createObjectURL(blob);
+    var a = document.createElement('a');
+    a.href = url;
+    a.download = 'dissection-session.json';
+    a.click();
+    URL.revokeObjectURL(url);
+  }
+
+  function onSync(opts) {
+    opts = opts || {};
+    if (!state || syncing) return;
+    if (!opts.auto && !opts.confirmed) {
+      var leftover = (state.queueOrder || []).length + state.stationSlots.filter(Boolean).length;
+      if (leftover) {
+        askConfirm({
+          title: 'יש עכברים שעוד לא הסתיימו',
+          html: ltr(String(leftover)) + ' עכברים עדיין בתור או בתחנות. לסנכרן את מה שיש עכשיו? אפשר לסנכרן שוב בהמשך.',
+          ok: 'סנכרון עכשיו',
+          onOk: function () { onSync({ confirmed: true }); }
+        });
+        return;
+      }
+    }
+    syncing = true;
+    el.syncStatus.textContent = 'מעלה…';
+    el.btnSync.disabled = true;
+    renderComplete();
+    var payload = buildPayload();
+    gasRun('saveSessionData', payload).then(function (result) {
+      syncing = false;
+      state.exported = true;
+      state.lastSyncOk = true;
+      if (result && result.fileId) state.exportFileId = result.fileId;
+      if (result && result.url) state.exportUrl = result.url;
+      if (result && result.fileName) state.exportFileName = result.fileName;
+      persist();
+      el.btnSync.disabled = false;
+      var url = state.exportUrl || '';
+      el.syncStatus.innerHTML = 'נשמר' + (state.exportFileName ? ': ' + ltr(state.exportFileName) : '') +
+        (url ? ' · <a href="' + escapeHtml(url) + '" target="_blank" rel="noopener">פתיחת הגיליון</a>' : '');
+      renderComplete();
+    }).catch(function (error) {
+      syncing = false;
+      state.lastSyncOk = false;
+      persist();
+      el.btnSync.disabled = false;
+      el.syncStatus.textContent = (error && error.message ? error.message : 'הסנכרון נכשל.') +
+        ' אפשר להוריד גיבוי JSON.';
+      renderComplete();
+      if (!opts.auto) downloadJsonBackup();
+    });
+  }
+
+  function renderComplete() {
+    if (!el.completeScreen) return;
+    if (!state || !sessionComplete()) {
+      el.completeScreen.classList.add('hidden');
+      el.completeScreen.setAttribute('aria-hidden', 'true');
+      return;
+    }
+    el.completeScreen.classList.remove('hidden');
+    el.completeScreen.setAttribute('aria-hidden', 'false');
+    var iceBlock = el.completeScreen.querySelector('.complete-ice');
+    if (iceBlock) iceBlock.classList.toggle('hidden', !hasBloodColumn());
+    var mice = allMice();
+    var done = mice.filter(function (mouse) { return mouse.status === 'done'; }).length;
+    var missing = mice.filter(function (mouse) { return mouse.status === 'missing'; }).length;
+    var endMs = state.completedAtMs || Date.now();
+    var startMs = state.startedAtMs || endMs;
+    if (el.completeMetrics) {
+      el.completeMetrics.innerHTML =
+        metricHtml('הושלמו', String(done)) +
+        metricHtml('חסרים / מתים', String(missing)) +
+        metricHtml('משך', formatDuration(endMs - startMs), true) +
+        metricHtml('שעות הקרבה', sacRange());
+    }
+    var cloud = 'ממתין לסנכרון';
+    var badge = '';
+    if (syncing) cloud = 'מסנכרן…';
+    else if (state.lastSyncOk === true) {
+      cloud = 'הסנכרון הצליח';
+      badge = ' is-ok';
+    } else if (state.lastSyncOk === false) {
+      cloud = 'הסנכרון נכשל';
+      badge = ' is-bad';
+    }
+    if (el.completeSync) {
+      el.completeSync.className = 'sync-badge' + badge;
+      el.completeSync.textContent = 'נשמר במחשב · ' + cloud;
+    }
+    if (el.btnViewSheet) el.btnViewSheet.disabled = !(state.exportUrl && state.lastSyncOk === true);
+    renderIce();
+  }
+
+  /** plainText: a Hebrew value that already isolates its numbers (the duration); others are LTR islands. */
+  function metricHtml(label, value, plainText) {
+    return '<div class="metric"><span class="label">' + escapeHtml(label) + '</span><span class="value">' +
+      (plainText ? escapeHtml(value) : ltr(value)) + '</span></div>';
+  }
+
+  function formatDuration(ms) {
+    var sec = Math.max(0, Math.floor(Number(ms || 0) / 1000));
+    var hours = Math.floor(sec / 3600);
+    var minutes = Math.floor((sec % 3600) / 60);
+    var seconds = sec % 60;
+    if (hours) return iso(hours + ':' + String(minutes).padStart(2, '0')) + ' שע׳';
+    if (minutes) return iso(minutes + ':' + String(seconds).padStart(2, '0')) + ' דק׳';
+    return iso(String(seconds)) + ' שנ׳';
+  }
+
+  function timeToMin(text) {
+    var parts = String(text || '').split(':');
+    if (parts.length < 2) return null;
+    var hours = Number(parts[0]);
+    var minutes = Number(parts[1]);
+    if (!isFinite(hours) || !isFinite(minutes)) return null;
+    return hours * 60 + minutes;
+  }
+
+  function sacRange() {
+    var times = allMice().map(function (mouse) { return mouse.sacTime || ''; }).filter(function (text) {
+      return timeToMin(text) != null && /^\d{2}:\d{2}$/.test(text);
+    });
+    if (!times.length) return '—';
+    times.sort(function (a, b) { return timeToMin(a) - timeToMin(b); });
+    if (times[0] === times[times.length - 1]) return times[0];
+    return times[0] + ' – ' + times[times.length - 1];
+  }
+
+  function openSyncedSheet() {
+    if (!state || !state.exportUrl || state.lastSyncOk !== true) return;
+    window.open(state.exportUrl, '_blank', 'noopener');
+  }
+
+  function startTicks() {
+    stopTicks();
+    tickTimer = setInterval(function () { tickIce(false); }, 1000);
+  }
+
+  function stopTicks() {
+    if (tickTimer) {
+      clearInterval(tickTimer);
+      tickTimer = null;
+    }
+  }
+
+  function tickIce(fromResume) {
+    if (!state) return;
+    pendingBeep = false;
+    var dirty = false;
+    (state.iceTimers || []).forEach(function (timer) {
+      if (timer.dismissed) return;
+      if (remainingMs(timer) > 0) return;
+      if (timer.expiredAlerted) return;
+      timer.expiredAlerted = true;
+      pendingBeep = true;
+      dirty = true;
+    });
+    if (dirty) persist();
+    if (pendingBeep) playBeep();
+    if (sessionActive) renderIce();
+  }
+
+  function unlockAudio() {
+    try {
+      var Ctx = window.AudioContext || window.webkitAudioContext;
+      if (!Ctx) return;
+      if (!audioCtx) audioCtx = new Ctx();
+      if (audioCtx.state === 'suspended') audioCtx.resume();
+    } catch (error) {}
+  }
+
+  function playBeep() {
+    unlockAudio();
+    if (audioCtx) {
+      try {
+        var osc = audioCtx.createOscillator();
+        var gain = audioCtx.createGain();
+        osc.type = 'sine';
+        osc.frequency.value = 880;
+        gain.gain.setValueAtTime(0.08, audioCtx.currentTime);
+        gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.18);
+        osc.connect(gain);
+        gain.connect(audioCtx.destination);
+        osc.start();
+        osc.stop(audioCtx.currentTime + 0.18);
+        return;
+      } catch (error) {}
+    }
+    try {
+      var audio = new Audio(
+        'data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAESsAACJWAAACABAAZGF0YQAAAAA='
+      );
+      audio.volume = 0.2;
+      audio.play();
+    } catch (error2) {}
+  }
+
+  function startWakeLock() {
+    wantWakeLock = true;
+    requestWakeLock();
+  }
+
+  function stopWakeLock() {
+    wantWakeLock = false;
+    if (wakeLockSentinel) {
+      try { wakeLockSentinel.release(); } catch (error) {}
+      wakeLockSentinel = null;
+    }
+  }
+
+  function requestWakeLock() {
+    if (!wantWakeLock || !navigator.wakeLock) return;
+    navigator.wakeLock.request('screen').then(function (sentinel) {
+      wakeLockSentinel = sentinel;
+      sentinel.addEventListener('release', function () {
+        if (wantWakeLock && document.visibilityState === 'visible') requestWakeLock();
+      });
+    }).catch(function () {});
+  }
+
+  function onVisibilityChange() {
+    if (document.visibilityState === 'visible' && wantWakeLock) requestWakeLock();
+  }
+
+  function formatDateTime(iso) {
+    if (!iso) return '';
+    var d = new Date(iso);
+    if (isNaN(d.getTime())) return String(iso);
+    return d.toLocaleString('he-IL');
+  }
+
+  function escapeHtml(value) {
+    return String(value == null ? '' : value)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  }
+
+  // tests/run.js loads this script in a vm and reads the internals through this hook.
+  if (typeof window.__trackerTestHooks === 'function') {
+    window.__trackerTestHooks({
+      createState: createState,
+      startSession: startSession,
+      fillEmptyStations: fillEmptyStations_,
+      formatDuration: formatDuration,
+      getState: function () { return state; },
+      getModal: function () { return modalContext; },
+      stampSac: stampSac,
+      stampBlood: stampBlood,
+      markMissing: markMissing,
+      saveAndNext: saveAndNext,
+      saveModal: saveModal,
+      closeModal: closeModal,
+      onToastAction: onToastAction,
+      onSync: onSync,
+      stationCardHtml: stationCardHtml,
+      renderQueue: renderQueue
+    });
+  }
+
+  init();
+})();
+</script>
+
+</body>
+</html>

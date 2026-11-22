@@ -1,669 +1,589 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="he" dir="rtl">
 <head>
   <meta charset="UTF-8">
   <meta name="referrer" content="no-referrer">
-  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
-  <title>Sacrifice Tracker</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>מעקב הקרבה</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Assistant:wght@400;600;700;800&family=JetBrains+Mono:wght@500;700;800&display=swap" rel="stylesheet">
   <style>
+  /*
+   * Sacrifice Tracker. Same light palette as the generator (Sidebar.html), Hebrew RTL.
+   * IDs, tissue names and times sit in <bdi dir="ltr"> so BiDi never reorders them.
+   * Every tap target is at least --tap (44px) for gloved hands.
+   */
   :root {
-    --background: #121217;
-    --card-background: #1e1e24;
-    --border: #2d2d38;
-    --text-primary: #e0e0e0;
-    --text-secondary: #707080;
-    --action-green: #2a9d6e;
-    --action-green-deep: #163d30;
-    --action-blue: #3498db;
-    --action-blue-deep: #1a3f5c;
-    --exception-pink: #b04856;
-    --logged: #c4a035;
-    --warn: #b8860b;
-    --warn-deep: #3d2e0a;
-    --expired: #5c2430;
-    --touch: 44px;
-    --radius: 4px;
-    --bg: var(--background);
-    --panel: var(--card-background);
-    --panel-2: #16161c;
-    --text: var(--text-primary);
-    --muted: var(--text-secondary);
-    --line: var(--border);
-    --green: var(--action-green);
-    --green-d: var(--action-green-deep);
-    --red: var(--exception-pink);
-    --red-d: #5c2430;
-    --blue: var(--action-blue);
-    --btn: #2a2a32;
+    --ink: #152238;
+    --muted: #4f5b6b;
+    --line: #d9e0ea;
+    --line-strong: #b9c4d3;
+    --bg: #f4f7fb;
+    --card: #ffffff;
+    --well: #f8fafc;
+    --brand: #1f4e79;
+    --brand-dark: #16385a;
+    --brand-bg: #e9f0f8;
+    --sac: #0f7b4c;
+    --sac-dark: #0b5e3a;
+    --sac-bg: #e8f6ee;
+    --blood: #1d5fa8;
+    --blood-bg: #e8f0fb;
+    --danger: #9b1c1c;
+    --danger-bg: #fdecec;
+    --warn: #8a5a00;
+    --warn-bg: #fff4dc;
+    --swap: #a16207;
+    --focus: #2563eb;
+    --tap: 44px;
+    --radius: 10px;
+    --radius-sm: 8px;
+    --shadow: 0 1px 2px rgba(21, 34, 56, 0.06), 0 1px 3px rgba(21, 34, 56, 0.08);
+    --mono: "JetBrains Mono", Consolas, ui-monospace, monospace;
   }
 
   * { box-sizing: border-box; }
 
-  html, body {
-    height: 100%;
-    margin: 0;
-    overflow: hidden;
-    background: var(--background);
-    color: var(--text-primary);
-    font-family: Inter, "Segoe UI", Arial, sans-serif;
-    font-size: 13px;
+  html {
+    touch-action: manipulation;
+    -webkit-text-size-adjust: 100%;
   }
 
-  button, select, input {
-    font: inherit;
+  html, body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--ink);
+    font-family: "Assistant", "Segoe UI", Arial, sans-serif;
+    font-size: 16px;
+    line-height: 1.4;
   }
+
+  button, select, input, textarea { font: inherit; color: inherit; }
+
+  :focus-visible {
+    outline: 3px solid var(--focus);
+    outline-offset: 2px;
+  }
+
+  bdi[dir="ltr"], .ltr { unicode-bidi: isolate; }
 
   .hidden { display: none !important; }
+  .muted { color: var(--muted); font-size: 15px; }
+
+  /* ---------- Buttons ---------- */
+
+  .btn {
+    min-height: var(--tap);
+    padding: 0 16px;
+    border: 1px solid transparent;
+    border-radius: var(--radius-sm);
+    background: var(--card);
+    color: var(--ink);
+    font-size: 16px;
+    font-weight: 700;
+    cursor: pointer;
+    transition: background-color 0.12s, border-color 0.12s;
+  }
+  .btn:disabled { cursor: not-allowed; }
+  .btn-primary { background: var(--brand); color: #fff; }
+  .btn-primary:hover:not(:disabled) { background: var(--brand-dark); }
+  .btn-primary:disabled { background: #a9b8cb; color: #fff; }
+  .btn-danger { background: var(--danger); color: #fff; }
+  .btn-ghost {
+    background: var(--card);
+    border-color: var(--line-strong);
+    color: var(--brand);
+    font-weight: 600;
+  }
+  .btn-ghost:hover { background: var(--brand-bg); }
+  .btn-lg { min-height: 52px; font-size: 18px; padding: 0 24px; }
+  .btn-sm { width: auto; }
+
+  /* ---------- Setup screen ---------- */
 
   .overlay {
     position: fixed;
     inset: 0;
-    background: var(--background);
+    background: var(--bg);
     overflow: auto;
     z-index: 40;
-    padding: 20px 12px;
+    padding: 24px 16px;
   }
 
   .setup-card {
-    max-width: 680px;
+    max-width: 640px;
     margin: 0 auto;
-    background: var(--card-background);
-    border: 1px solid var(--border);
+    background: var(--card);
+    border: 1px solid var(--line);
     border-radius: var(--radius);
-    padding: 16px;
-  }
-
-  .setup-card h1 { margin: 0 0 6px; font-size: 20px; font-weight: 700; }
-  .lede { color: var(--text-secondary); margin: 0 0 12px; font-size: 13px; }
-
-  .resume-box {
-    background: #2a2410;
-    border: 1px solid var(--warn);
-    color: #e8e0c8;
-    padding: 8px 10px;
-    border-radius: var(--radius);
-    margin-bottom: 10px;
-  }
-
-  .resume-box .row {
-    display: flex;
-    gap: 6px;
-    margin-top: 8px;
-    flex-wrap: wrap;
-  }
-
-  .file-list {
+    box-shadow: var(--shadow);
+    padding: 20px;
     display: flex;
     flex-direction: column;
-    gap: 4px;
-    max-height: 55vh;
-    overflow: auto;
+    gap: 12px;
   }
 
+  .setup-card h1 { margin: 0; font-size: 24px; font-weight: 800; color: var(--brand); }
+  .lede { margin: 0; font-size: 17px; font-weight: 700; color: var(--ink); }
+  .btn-refresh { align-self: flex-start; }
+
+  .resume-box {
+    background: var(--warn-bg);
+    border: 1px solid #e7c873;
+    color: var(--ink);
+    padding: 12px 14px;
+    border-radius: var(--radius-sm);
+  }
+  .resume-box .row { display: flex; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
+
+  .file-list { display: flex; flex-direction: column; gap: 6px; max-height: 55vh; overflow: auto; }
   .file-btn {
-    min-height: var(--touch);
-    text-align: left;
-    background: var(--panel-2);
-    color: var(--text-primary);
-    border: 1px solid var(--border);
-    border-radius: var(--radius);
-    padding: 8px 10px;
+    min-height: var(--tap);
+    text-align: start;
+    background: var(--well);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-sm);
+    padding: 10px 12px;
     cursor: pointer;
   }
+  .file-btn:hover { border-color: var(--brand); }
+  .file-btn small { display: block; color: var(--muted); margin-top: 2px; font-size: 14px; }
 
-  .file-btn:hover, .file-btn:focus { border-color: var(--action-blue); }
+  .status-line { color: var(--muted); margin: 0; min-height: 1em; font-size: 15px; }
 
-  .file-btn small {
-    display: block;
-    color: var(--text-secondary);
-    margin-top: 2px;
-    font-size: 11px;
+  .station-setup { display: flex; flex-direction: column; gap: 8px; }
+  .setup-label { font-size: 15px; font-weight: 700; color: var(--ink); margin-top: 4px; }
+  .count-row { display: flex; gap: 8px; }
+  .count-btn {
+    min-width: 56px;
+    min-height: var(--tap);
+    border: 1px solid var(--line-strong);
+    border-radius: var(--radius-sm);
+    background: var(--card);
+    font-size: 18px;
+    font-weight: 800;
+    cursor: pointer;
   }
+  .count-btn.is-on { background: var(--brand); border-color: var(--brand); color: #fff; }
+  .assign-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 8px; }
+  .station-setup .row { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 6px; }
 
-  .status-line {
-    color: var(--text-secondary);
-    margin: 0;
-    min-height: 1em;
-    font-size: 11px;
-  }
+  /* ---------- App shell ---------- */
 
-  .app {
-    height: 100vh;
-    display: grid;
-    grid-template-rows: 48px 1fr auto;
-  }
+  .app { display: flex; flex-direction: column; min-height: 100vh; }
 
   .topbar, .footbar {
     display: flex;
     align-items: center;
-    gap: 10px;
-    padding: 0 8px;
-    background: #16161c;
-    border-color: var(--border);
+    gap: 12px;
+    padding: 8px 16px;
+    background: var(--card);
   }
 
   .topbar {
     justify-content: space-between;
-    border-bottom: 1px solid var(--border);
+    border-bottom: 1px solid var(--line);
+    position: sticky;
+    top: 0;
+    z-index: 5;
   }
-
-  .topbar-line {
-    display: flex;
-    align-items: baseline;
-    gap: 8px;
-    min-width: 0;
-  }
-
+  .topbar-main { min-width: 0; }
+  .topbar-line { display: flex; align-items: baseline; gap: 12px; min-width: 0; flex-wrap: wrap; }
   .topbar-title {
-    font-size: 15px;
-    font-weight: 700;
-    letter-spacing: 0;
-    text-transform: none;
-    color: var(--text-primary);
+    font-size: 19px;
+    font-weight: 800;
+    color: var(--brand);
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
+    max-width: 100%;
   }
-
   .topbar-sheet {
-    font-size: 12px;
+    display: inline-flex;
+    align-items: center;
+    min-height: var(--tap);
+    font-size: 15px;
     font-weight: 700;
-    color: #8ec5ff;
+    color: var(--blood);
     text-decoration: none;
     white-space: nowrap;
   }
-
+  .topbar-sheet:hover { text-decoration: underline; }
   .topbar-sub {
-    font-size: 12px;
-    font-weight: 600;
-    color: var(--text-secondary);
-    opacity: 1;
+    font-size: 15px;
+    color: var(--muted);
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
   }
 
   .progress {
-    font-family: "JetBrains Mono", ui-monospace, monospace;
-    font-size: 13px;
+    flex-shrink: 0;
+    padding: 6px 12px;
+    border-radius: 999px;
+    background: var(--brand-bg);
+    color: var(--brand);
+    font-size: 16px;
     font-weight: 700;
-    color: var(--text-primary);
     white-space: nowrap;
-    letter-spacing: -0.02em;
   }
-
-  .progress span {
-    color: var(--text-secondary);
-    font-weight: 500;
-    font-size: 11px;
-  }
+  .progress strong { font-family: var(--mono); font-size: 18px; }
 
   .footbar {
     flex-wrap: wrap;
-    min-height: 38px;
     justify-content: space-between;
-    border-top: 1px solid var(--border);
+    border-top: 1px solid var(--line);
   }
+  .foot-subdued { display: flex; gap: 8px; flex-wrap: wrap; }
+  .footbar .status-line { flex: 1 1 200px; }
 
-  .foot-subdued {
-    display: flex;
-    gap: 4px;
-  }
-
-  .muted { color: var(--text-secondary); font-size: 12px; }
-
+  /* Mobile first: one column, page scroll. Ice timers first, they are time critical. */
   .board {
-    display: grid;
-    grid-template-columns: minmax(220px, 1fr) 2.5fr minmax(180px, 0.9fr);
-    gap: 4px;
-    padding: 4px;
-    min-height: 0;
-  }
-
-  .col {
-    background: var(--card-background);
-    border: 1px solid var(--border);
-    border-radius: var(--radius);
-    min-height: 0;
+    flex: 1;
     display: flex;
     flex-direction: column;
-    overflow: hidden;
+    gap: 12px;
+    padding: 12px;
+    min-height: 0;
+  }
+  .board.no-blood .ice-col { display: none; }
+
+  .col {
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    box-shadow: var(--shadow);
+    min-height: 0;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
   }
 
   .col h2 {
     margin: 0;
-    padding: 4px 8px;
-    font-size: 10px;
-    font-weight: 600;
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
-    color: var(--text-secondary);
-    border-bottom: 1px solid var(--border);
+    padding: 10px 14px;
+    font-size: 16px;
+    font-weight: 800;
+    color: var(--ink);
+    border-bottom: 1px solid var(--line);
   }
 
-  .ice-list, .queue-list, .stations {
-    overflow: auto;
-    padding: 4px;
-    flex: 1;
-    min-height: 0;
-  }
+  .ice-list, .queue-list, .stations { padding: 10px; min-height: 0; }
 
   .stations {
     display: grid;
-    gap: 4px;
-    align-items: stretch;
-    overflow: hidden;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+    align-content: start;
   }
 
-  .stations.n-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .stations.n-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-  .stations.n-4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
-
-  .board.no-blood {
-    grid-template-columns: minmax(0, 1fr) minmax(160px, 0.72fr);
+  /* Tablet (incl. 820px): stations in the main column, ice + queue in a compact rail on the right. */
+  @media (min-width: 700px) {
+    .app { height: 100vh; min-height: 0; overflow: hidden; }
+    .board {
+      display: grid;
+      grid-template-columns: 240px minmax(0, 1fr);
+      grid-template-rows: minmax(0, auto) minmax(0, 1fr);
+      grid-template-areas: "ice stations" "queue stations";
+    }
+    .ice-col { grid-area: ice; max-height: 40vh; }
+    .stations-col { grid-area: stations; }
+    .queue-col { grid-area: queue; }
+    .board.no-blood { grid-template-areas: "queue stations" "queue stations"; }
+    .ice-list, .queue-list, .stations { overflow: auto; flex: 1; }
+    .stations { grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); }
   }
 
-  .board.no-blood .ice-col { display: none; }
-
-  .station-slot {
-    display: flex;
-    flex-direction: column;
-    gap: 4px;
-    min-height: 0;
-    min-width: 0;
+  /* Wide: ice on the right, stations in the middle, queue on the left. */
+  @media (min-width: 1200px) {
+    .board {
+      grid-template-columns: 240px minmax(0, 1fr) 260px;
+      grid-template-rows: minmax(0, 1fr);
+      grid-template-areas: "ice stations queue";
+    }
+    .ice-col { max-height: none; }
+    .board.no-blood {
+      grid-template-columns: minmax(0, 1fr) 260px;
+      grid-template-areas: "stations queue";
+    }
   }
 
-  .station-student {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-  }
-
-  .station-student .label {
-    font-size: 10px;
-    font-weight: 600;
-    letter-spacing: 0.04em;
-    text-transform: uppercase;
-    opacity: 0.6;
-  }
-
-  .station-student select,
-  .station-student input {
-    flex: 1;
-    min-height: 32px;
-    border: 1px solid var(--border);
-    border-radius: var(--radius);
-    background: #121217;
-    color: #fff;
-    font-weight: 700;
-    font-size: 13px;
-    padding: 0 8px;
-  }
-
-  .station-setup { margin-top: 12px; }
-  .setup-label {
-    font-size: 11px;
-    font-weight: 600;
-    letter-spacing: 0.04em;
-    text-transform: uppercase;
-    color: var(--text-secondary);
-    margin-bottom: 6px;
-  }
-  .count-row { display: flex; gap: 6px; margin-bottom: 10px; }
-  .count-btn {
-    min-width: 44px;
-    min-height: 40px;
-    border: 1px solid var(--border);
-    border-radius: var(--radius);
-    background: #1a1a20;
-    color: var(--text-primary);
-    font-weight: 700;
-    cursor: pointer;
-  }
-  .count-btn.is-on {
-    background: var(--action-blue);
-    border-color: var(--action-blue);
-    color: #fff;
-  }
-  .assign-list { display: grid; gap: 6px; margin-bottom: 10px; }
+  /* ---------- Ice timers ---------- */
 
   .ice-card {
-    color: var(--text-primary);
-    margin-bottom: 4px;
     display: grid;
     grid-template-columns: 1fr auto;
-    grid-template-rows: auto auto;
-    gap: 0 8px;
-    padding: 8px;
-    border-radius: var(--radius);
-    border: 1px solid transparent;
+    gap: 4px 10px;
+    align-items: center;
+    padding: 10px 12px;
+    margin-bottom: 8px;
+    border-radius: var(--radius-sm);
+    border: 1px solid var(--line);
+    border-inline-start-width: 5px;
   }
-
-  .ice-id {
-    display: flex;
-    align-items: baseline;
-    gap: 6px;
-    min-width: 0;
-  }
-
-  .ice-no {
-    font-family: "JetBrains Mono", ui-monospace, monospace;
-    font-size: 22px;
-    font-weight: 800;
-    line-height: 1;
-  }
-
-  .ice-tag {
-    font-size: 12px;
-    font-weight: 500;
-    opacity: 0.6;
-    letter-spacing: 0.04em;
-  }
-
+  .ice-id { display: flex; align-items: baseline; gap: 8px; min-width: 0; flex-wrap: wrap; }
+  .ice-no { font-family: var(--mono); font-size: 22px; font-weight: 800; line-height: 1; }
+  .ice-tag { font-family: var(--mono); font-size: 14px; font-weight: 700; color: var(--muted); }
   .ice-card .time {
-    grid-column: 2;
     grid-row: 1 / span 2;
-    align-self: center;
-    font-family: "JetBrains Mono", ui-monospace, monospace;
+    grid-column: 2;
+    font-family: var(--mono);
     font-size: 28px;
     font-weight: 800;
     font-variant-numeric: tabular-nums;
-    letter-spacing: -0.04em;
     line-height: 1;
   }
-
   .ice-dismiss {
-    grid-column: 1;
-    margin-top: 6px;
-    min-height: 28px;
-    padding: 0 8px;
-    font-size: 10px;
-    font-weight: 600;
-    letter-spacing: 0.04em;
-    text-transform: uppercase;
-    background: rgba(0, 0, 0, 0.28);
-    color: inherit;
-    border: 1px solid rgba(255, 255, 255, 0.12);
-    border-radius: var(--radius);
+    min-height: var(--tap);
+    padding: 0 12px;
+    border: 1px solid var(--line-strong);
+    border-radius: var(--radius-sm);
+    background: var(--card);
+    font-size: 15px;
+    font-weight: 700;
     cursor: pointer;
     width: max-content;
   }
-
-  .ice-card.ok { background: #1a4a3a; }
-  .ice-card.warn { background: var(--warn-deep); color: #f0d78c; }
+  .ice-card.ok { background: var(--sac-bg); border-color: #b7dfc8; border-inline-start-color: var(--sac); }
+  .ice-card.ok .time { color: var(--sac-dark); }
+  .ice-card.warn { background: var(--warn-bg); border-color: #e7c873; border-inline-start-color: var(--warn); }
+  .ice-card.warn .time { color: var(--warn); }
   .ice-card.expired {
-    background: var(--expired);
+    background: var(--danger-bg);
+    border-color: #f0b4b4;
+    border-inline-start-color: var(--danger);
     animation: iceflash 1s linear infinite;
   }
-
+  .ice-card.expired .time { color: var(--danger); }
   @keyframes iceflash {
-    0%, 100% { opacity: 1; }
-    50% { opacity: 0.62; }
+    0%, 100% { box-shadow: 0 0 0 0 rgba(155, 28, 28, 0); }
+    50% { box-shadow: 0 0 0 4px rgba(155, 28, 28, 0.35); }
   }
 
-  .queue-list { padding: 2px 4px; }
+  /* ---------- Queue ---------- */
 
   .queue-item {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    width: 100%;
-    background: transparent;
-    border: 0;
-    border-bottom: 1px solid var(--border);
-    margin: 0;
-    min-height: 36px;
-    text-align: left;
-    padding: 4px 4px;
-    border-radius: 0;
-    color: var(--text-primary);
-  }
-
-  .queue-main {
-    flex: 1;
-    min-width: 0;
     display: grid;
-    grid-template-columns: auto auto 1fr;
+    grid-template-columns: var(--tap) minmax(0, 1fr);
+    grid-template-areas: "handle main" "handle route";
+    gap: 6px 8px;
+    padding: 8px;
+    margin-bottom: 8px;
+    background: var(--well);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-sm);
+  }
+  .queue-item:hover, .queue-item:focus-within { border-color: var(--brand); }
+  .queue-item > .drag-handle { grid-area: handle; align-self: center; }
+  .queue-item > .station-route { grid-area: route; width: 100%; }
+  .queue-main {
+    grid-area: main;
+    display: flex;
+    flex-wrap: wrap;
     align-items: baseline;
-    gap: 6px;
+    gap: 2px 10px;
+    min-height: var(--tap);
+    min-width: 0;
+    padding: 4px 6px;
     background: transparent;
     border: 0;
-    color: inherit;
+    border-radius: 6px;
+    text-align: start;
     cursor: pointer;
-    min-height: 36px;
-    text-align: left;
-    padding: 0;
   }
-
-  .queue-item:hover, .queue-item:focus-within { background: #25252c; }
+  .queue-main:hover { background: var(--brand-bg); }
+  .queue-no { font-family: var(--mono); font-size: 20px; font-weight: 800; color: var(--ink); }
+  .queue-tag { font-family: var(--mono); font-size: 15px; font-weight: 700; color: var(--ink); }
+  .queue-meta {
+    flex-basis: 100%;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0 10px;
+    font-size: 14px;
+    color: var(--muted);
+    overflow-wrap: anywhere;
+  }
 
   .drag-handle {
-    flex: 0 0 auto;
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    width: 28px;
-    height: 28px;
-    border-radius: 6px;
-    color: #c5c5d4;
-    background: #121217;
-    border: 1px solid var(--border);
-    font-size: 16px;
+    width: var(--tap);
+    height: var(--tap);
+    flex: 0 0 auto;
+    border-radius: var(--radius-sm);
+    border: 1px solid var(--line-strong);
+    background: var(--card);
+    color: var(--muted);
+    font-size: 20px;
     line-height: 1;
     cursor: grab;
     user-select: none;
     touch-action: none;
   }
 
-  .card-move {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-  }
-
   .station-route {
-    width: 84px;
-    min-height: 28px;
-    border: 1px solid var(--border);
-    border-radius: var(--radius);
-    background: #121217;
-    color: #fff;
-    font-size: 11px;
+    min-height: var(--tap);
+    min-width: 120px;
+    padding: 0 10px;
+    border: 1px solid var(--line-strong);
+    border-radius: var(--radius-sm);
+    background: var(--card);
+    font-size: 15px;
     font-weight: 700;
-    padding: 0 4px;
   }
 
   body.is-mouse-drag .drag-handle { cursor: grabbing; }
-
   .is-drag-source { opacity: 0.45; }
-
   body.is-mouse-drag .station-slot,
   body.is-mouse-drag .queue-list {
     border-radius: var(--radius);
-    outline: 2px dashed var(--action-blue);
+    outline: 2px dashed var(--brand);
     outline-offset: -2px;
   }
-
   body.is-mouse-drag .station-slot.is-drop-over,
   body.is-mouse-drag .queue-list.is-drop-over {
-    outline-color: #fff;
-    background: rgba(52, 152, 219, 0.16);
+    outline-color: var(--sac);
+    background: var(--sac-bg);
   }
-
-  .drop-hint {
-    display: none;
-    pointer-events: none;
-    text-align: center;
-    font-size: 13px;
-    font-weight: 700;
-    color: #fff;
-  }
-
+  .drop-hint { display: none; pointer-events: none; text-align: center; font-size: 16px; font-weight: 800; color: var(--brand); }
   body.is-mouse-drag .drop-hint { display: block; }
   body.is-mouse-drag .empty-rest { display: none; }
-
   .station-slot { position: relative; }
-
   body.is-mouse-drag .station-slot > .drop-hint {
     position: absolute;
-    left: 8px;
-    right: 8px;
+    inset-inline: 8px;
     bottom: 8px;
     z-index: 4;
-    padding: 8px;
-    border-radius: var(--radius);
-    background: rgba(18, 18, 23, 0.88);
-    border: 2px dashed var(--action-blue);
+    padding: 10px;
+    border-radius: var(--radius-sm);
+    background: rgba(255, 255, 255, 0.95);
+    border: 2px dashed var(--brand);
   }
 
-  .queue-no {
-    font-family: "JetBrains Mono", ui-monospace, monospace;
-    font-size: 16px;
+  /* ---------- Stations ---------- */
+
+  .station-slot { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+
+  .station-student { display: flex; align-items: center; gap: 8px; }
+  .station-student .label {
+    flex-shrink: 0;
+    font-size: 15px;
     font-weight: 800;
+    color: var(--brand);
   }
-
-  .queue-tag {
-    font-size: 11px;
-    font-weight: 500;
-    opacity: 0.6;
-  }
-
-  .queue-meta {
-    font-size: 10px;
-    color: var(--text-secondary);
-    opacity: 0.7;
-    justify-self: end;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
+  .station-student input,
+  .assign-list input {
+    flex: 1;
+    min-width: 0;
+    min-height: var(--tap);
+    padding: 0 12px;
+    border: 1px solid var(--line-strong);
+    border-radius: var(--radius-sm);
+    background: var(--card);
+    font-size: 16px;
+    font-weight: 700;
   }
 
   .station-empty {
-    border: 1px dashed var(--border);
-    color: var(--text-secondary);
     display: flex;
     align-items: center;
     justify-content: center;
-    text-align: center;
-    min-height: 100%;
-    background: #18181e;
-    padding: 8px;
+    min-height: 160px;
+    padding: 12px;
+    border: 2px dashed var(--line-strong);
     border-radius: var(--radius);
-    font-size: 12px;
+    background: var(--well);
+    color: var(--muted);
+    text-align: center;
+    font-size: 16px;
   }
 
   .station-card {
-    background: #18181e;
-    border: 1px solid var(--border);
     display: flex;
     flex-direction: column;
-    gap: 6px;
-    min-height: 0;
-    overflow: auto;
-    padding: 8px;
+    gap: 12px;
+    padding: 14px;
+    background: var(--card);
+    border: 1px solid var(--line-strong);
     border-radius: var(--radius);
+    box-shadow: var(--shadow);
+    min-width: 0;
   }
 
-  .station-id {
-    display: flex;
-    justify-content: space-between;
-    align-items: flex-start;
-    gap: 8px;
-  }
+  .card-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .card-move { display: flex; align-items: center; gap: 8px; }
 
-  .station-id-top {
-    display: flex;
-    align-items: flex-start;
-    gap: 8px;
-  }
-
+  .station-id { display: flex; flex-direction: column; gap: 8px; }
+  .station-id-top { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
   .station-no {
-    font-family: "JetBrains Mono", ui-monospace, monospace;
-    font-size: clamp(28px, 3.6vw, 40px);
+    font-family: var(--mono);
+    font-size: 36px;
     font-weight: 800;
-    letter-spacing: -0.05em;
-    line-height: 0.9;
-    color: #fff;
+    line-height: 1;
+    color: var(--ink);
   }
-
   .station-sex {
-    font-size: 12px;
-    font-weight: 500;
-    opacity: 0.6;
-    margin-top: 6px;
-    letter-spacing: 0.04em;
+    padding: 2px 10px;
+    border-radius: 999px;
+    background: var(--brand-bg);
+    color: var(--brand);
+    font-family: var(--mono);
+    font-size: 15px;
+    font-weight: 800;
   }
 
   .station-facts {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 6px 14px;
-    margin-top: 6px;
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
+    gap: 6px;
+    margin: 0;
   }
-
-  .station-facts .label,
-  .anatomy h3,
-  .station-pyrat .label {
-    display: block;
-    font-size: 0.65rem;
-    font-weight: 500;
-    letter-spacing: 0.06em;
-    text-transform: uppercase;
-    color: var(--text-secondary);
-    opacity: 0.6;
-    line-height: 1.2;
-    margin-bottom: 1px;
-  }
-
-  .station-facts .value {
-    display: block;
-    font-family: "JetBrains Mono", ui-monospace, monospace;
-    font-size: 1.45rem;
-    font-weight: 800;
-    color: #fff;
-    line-height: 1;
-  }
-
-  .station-badges {
+  .fact {
     display: flex;
     flex-direction: column;
-    align-items: flex-end;
     gap: 2px;
-    flex-shrink: 0;
+    min-width: 0;
+    padding: 6px 10px;
+    background: var(--well);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-sm);
   }
-
-  .station-pyrat .value {
-    font-family: "JetBrains Mono", ui-monospace, monospace;
+  .fact .label, .weight-field .label, .mouse-notes .label, .stamp .stamp-label {
     font-size: 13px;
     font-weight: 700;
-    color: var(--text-primary);
+    color: var(--muted);
+  }
+  .fact .value {
+    font-family: var(--mono);
+    font-size: 17px;
+    font-weight: 800;
+    color: var(--ink);
+    overflow-wrap: anywhere;
   }
 
-  .geno-label {
-    font-size: 10px;
-    font-weight: 500;
-    opacity: 0.55;
-    color: var(--text-secondary);
-  }
-
-  .station-times {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 4px;
-  }
-
+  .station-times { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
   .station-times.times-one { grid-template-columns: 1fr; }
 
-  .btn-sac, .btn-blood, .stamp {
+  .btn.btn-sac, .btn.btn-blood, .stamp {
     width: 100%;
-    min-height: 48px;
-    padding: 10px 12px;
-    border-radius: var(--radius);
-    font-size: 1.05rem;
-    font-weight: 700;
+    min-height: 60px;
+    padding: 8px 12px;
+    border-radius: var(--radius-sm);
+    font-size: 19px;
+    font-weight: 800;
+  }
+  .btn.btn-sac { background: var(--sac); color: #fff; box-shadow: 0 2px 0 var(--sac-dark); }
+  .btn.btn-sac:hover { background: var(--sac-dark); }
+  .btn.btn-blood { background: var(--blood); color: #fff; }
+  .btn.btn-blood:disabled,
+  .btn.btn-blood.is-locked {
+    background: var(--well);
+    border: 1px dashed var(--line-strong);
+    color: var(--muted);
+    font-size: 16px;
+    box-shadow: none;
   }
 
   .stamp {
@@ -671,446 +591,254 @@
     flex-direction: column;
     align-items: center;
     justify-content: center;
-    border: 0;
-    cursor: default;
-    gap: 1px;
+    gap: 2px;
+    cursor: pointer;
+    border: 1px solid transparent;
   }
+  .stamp .stamp-time { font-family: var(--mono); font-size: 24px; font-weight: 800; line-height: 1; }
+  .stamp-sac { background: var(--sac-bg); border-color: #b7dfc8; color: var(--sac-dark); }
+  .stamp-blood { background: var(--blood-bg); border-color: #bcd2ee; color: var(--blood); }
+  .stamp-sac .stamp-label, .stamp-blood .stamp-label { color: inherit; }
 
-  .stamp .stamp-label {
-    font-size: 9px;
-    font-weight: 500;
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
-    opacity: 0.55;
+  .weight-row { display: flex; flex-wrap: wrap; gap: 8px; }
+  .weight-field { display: flex; align-items: center; gap: 6px; min-height: var(--tap); }
+  .weight-field input {
+    width: 96px;
+    min-height: var(--tap);
+    padding: 0 8px;
+    border: 1px solid var(--line-strong);
+    border-radius: var(--radius-sm);
+    background: var(--card);
+    font-family: var(--mono);
+    font-size: 18px;
+    font-weight: 700;
+    text-align: center;
+    direction: ltr;
   }
-
-  .stamp .stamp-time {
-    font-family: "JetBrains Mono", ui-monospace, monospace;
-    font-size: 1.25rem;
-    font-weight: 800;
-    line-height: 1;
-  }
-
-  .stamp:hover, .stamp:focus { filter: none; outline: none; }
-
-  .stamp-sac,
-  .stamp-sac:hover,
-  .stamp-sac:focus { background: #102820; color: #8ee0b8; }
-
-  .stamp-blood,
-  .stamp-blood:hover,
-  .stamp-blood:focus { background: #102a3d; color: #8ec8ee; }
+  .weight-field .unit { font-size: 14px; color: var(--muted); }
+  .weight-field.is-invalid input { border: 2px solid var(--danger); background: var(--danger-bg); }
+  .weight-field.is-warn input { border: 2px solid var(--warn); background: var(--warn-bg); }
 
   .anatomy {
     display: flex;
     flex-direction: column;
-    gap: 4px;
+    gap: 8px;
+    padding: 12px;
+    background: var(--well);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-sm);
   }
+  .anatomy h3 { margin: 0; font-size: 16px; font-weight: 800; color: var(--ink); }
+  .anatomy .hint { margin: 0; font-size: 14px; color: var(--muted); }
+  .legend { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 13px; color: var(--muted); }
+  .legend span { display: inline-flex; align-items: center; gap: 4px; }
 
-  .anatomy h3 { margin: 0; }
-
-  .actions, .modal-actions, .chip-grid {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 4px;
-  }
-
-  .chip-grid {
-    gap: 3px;
-  }
+  .chip-grid, .actions, .modal-actions { display: flex; flex-wrap: wrap; gap: 6px; }
 
   .chip {
-    position: relative;
     display: inline-flex;
     align-items: center;
     gap: 6px;
-    min-height: 36px;
-    padding: 4px 8px;
-    border: 1px solid #3a3a46;
-    border-radius: var(--radius);
-    background: #16161c;
-    color: var(--text-secondary);
-    font-size: 11px;
-    font-weight: 500;
-    opacity: 0.85;
+    min-height: var(--tap);
+    padding: 0 12px;
+    border: 1px solid var(--line-strong);
+    border-radius: 999px;
+    background: var(--card);
+    color: var(--ink);
+    font-size: 15px;
+    font-weight: 600;
     cursor: pointer;
     user-select: none;
     -webkit-user-select: none;
   }
-
-  .chip-name { opacity: 0.7; font-weight: 500; }
+  .chip:hover { border-color: var(--brand); }
   .chip.is-selected {
-    opacity: 1;
-    color: var(--text-primary);
-    outline: 1px solid #e0e0e0;
-    outline-offset: 1px;
+    background: var(--brand);
+    border-color: var(--brand);
+    color: #fff;
   }
-  .chip.is-selected .chip-name { opacity: 1; }
+  .chip.is-selected::before { content: "✓"; font-weight: 800; }
+  .chip.is-missing { border-color: var(--danger); }
   .chip .dots { display: inline-flex; gap: 3px; }
-  .dot {
-    width: 8px;
-    height: 8px;
-    border-radius: 50%;
-    display: inline-block;
-  }
-  .dot-missing { background: var(--exception-pink); }
-  .dot-path { background: var(--action-blue); }
-  .dot-swap { background: #c4a035; }
-  .chip.is-missing { box-shadow: inset 3px 0 0 var(--exception-pink); }
-  .chip.is-path { box-shadow: inset 3px 0 0 var(--action-blue); }
-  .chip.is-swap { box-shadow: inset 3px 0 0 #c4a035; }
-  .chip.is-missing.is-path,
-  .chip.is-missing.is-swap,
-  .chip.is-path.is-swap {
-    box-shadow: none;
-  }
+  .dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; box-shadow: 0 0 0 1px #fff; }
+  .dot-missing { background: var(--danger); }
+  .dot-path { background: var(--blood); }
+  .dot-swap { background: var(--swap); }
 
-  .station-tools {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 4px;
-    padding-top: 4px;
-    border-top: 1px solid var(--border);
-  }
-
-  .btn {
-    min-height: var(--touch);
-    padding: 0 10px;
-    border: 0;
-    border-radius: var(--radius);
-    background: var(--btn);
-    color: var(--text-primary);
-    cursor: pointer;
-    font-weight: 600;
-  }
-
-  .btn:disabled {
-    opacity: 1;
-    cursor: not-allowed;
-  }
-
-  .btn-primary { background: var(--action-blue); color: #fff; }
-  .btn-danger { background: var(--exception-pink); color: #fff; }
-  .btn-ghost {
-    background: transparent;
-    border: 1px solid var(--border);
-    color: var(--text-secondary);
-    min-height: 28px;
-    font-size: 11px;
-    font-weight: 500;
-  }
-  .btn-sm { min-height: 28px; width: auto; }
-
-  .btn.btn-sac {
-    background: var(--action-green);
-    color: #06150f;
-    min-height: 48px;
-    padding: 10px 12px;
-    border-radius: var(--radius);
-    font-size: 1.05rem;
-    font-weight: 700;
-  }
-  .btn.btn-blood {
-    background: var(--action-blue);
-    color: #fff;
-    min-height: 48px;
-    padding: 10px 12px;
-    border-radius: var(--radius);
-    font-size: 1.05rem;
-    font-weight: 700;
-  }
-  .btn.btn-blood:disabled,
-  .btn.btn-blood.is-locked {
-    background: #2a2a32;
-    color: #5a5a68;
-    cursor: not-allowed;
-  }
+  .station-tools { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
   .btn.btn-tool {
-    min-height: 34px;
+    width: 100%;
+    min-height: var(--tap);
     padding: 0 8px;
-    background: #25252c;
-    border: 1px solid var(--border);
-    color: #c8c8d0;
-    font-size: 11px;
-    font-weight: 600;
-    width: 100%;
-    border-radius: var(--radius);
+    background: var(--card);
+    border: 1px solid var(--line-strong);
+    color: var(--brand);
+    font-size: 15px;
+    font-weight: 700;
   }
-  .btn.btn-tool:hover, .btn.btn-tool:focus {
-    background: #2e2e38;
-    color: #fff;
-  }
-  .btn.btn-tool:disabled {
-    opacity: 0.38;
-    cursor: not-allowed;
-    background: #1a1a20;
-    color: #5c5c68;
-  }
+  .btn.btn-tool:hover:not(:disabled) { background: var(--brand-bg); }
+  .btn.btn-tool:disabled { color: #8794a6; background: var(--well); border-style: dashed; }
+
   .btn.btn-missing {
-    align-self: flex-start;
-    min-height: 28px;
-    padding: 0 10px;
-    background: transparent;
-    border: 1px solid var(--exception-pink);
-    color: #d08993;
-    font-size: 11px;
-    font-weight: 600;
-    width: auto;
-    border-radius: var(--radius);
+    min-height: var(--tap);
+    padding: 0 14px;
+    background: var(--card);
+    border: 1px solid #e3a5a5;
+    color: var(--danger);
+    font-size: 15px;
+    font-weight: 700;
   }
-  .btn.btn-missing:hover, .btn.btn-missing:focus {
-    background: rgba(176, 72, 86, 0.18);
-    color: #f0c4ca;
-  }
-  .btn.btn-next {
+  .btn.btn-missing:hover { background: var(--danger-bg); }
+
+  .mouse-notes { display: flex; flex-direction: column; gap: 4px; }
+  .mouse-notes textarea {
     width: 100%;
-    min-height: 40px;
-    border-radius: var(--radius);
-    font-size: 13px;
+    min-height: 56px;
+    max-height: 120px;
+    resize: vertical;
+    padding: 8px 10px;
+    border: 1px solid var(--line-strong);
+    border-radius: var(--radius-sm);
+    background: var(--card);
+    font-size: 16px;
   }
+
+  .btn.btn-next { width: 100%; min-height: 56px; font-size: 19px; font-weight: 800; }
+
+  /* ---------- Modal, confirm, toast ---------- */
 
   .modal {
     position: fixed;
     inset: 0;
-    background: rgba(0, 0, 0, 0.62);
+    z-index: 50;
     display: flex;
     align-items: center;
     justify-content: center;
-    z-index: 50;
-    padding: 12px;
+    padding: 16px;
+    background: rgba(21, 34, 56, 0.45);
   }
-
   .modal-card {
-    background: var(--card-background);
-    border: 1px solid var(--border);
-    border-radius: var(--radius);
-    padding: 12px;
-    width: min(460px, 100%);
+    width: min(480px, 100%);
     max-height: 90vh;
     overflow: auto;
+    padding: 18px;
+    background: var(--card);
+    border-radius: var(--radius);
+    box-shadow: 0 12px 32px rgba(21, 34, 56, 0.25);
   }
+  .modal-card h3 { margin: 0 0 12px; font-size: 19px; font-weight: 800; color: var(--brand); }
+  .modal-card p { margin: 0 0 12px; font-size: 16px; }
+  .modal-actions { margin-top: 8px; }
+  .modal-actions .btn { min-width: 110px; }
 
-  .modal-card h3 { margin: 0 0 10px; font-size: 15px; }
-
-  .field {
-    display: flex;
-    flex-direction: column;
-    gap: 4px;
-    margin-bottom: 10px;
-    font-size: 11px;
-    color: var(--text-secondary);
-  }
-
+  .field { display: flex; flex-direction: column; gap: 4px; margin-bottom: 12px; font-size: 15px; font-weight: 700; color: var(--ink); }
   .field select, .field input {
-    min-height: var(--touch);
-    background: #16161c;
-    color: var(--text-primary);
-    border: 1px solid var(--border);
-    border-radius: var(--radius);
-    padding: 0 8px;
-  }
-
-  .check {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    min-height: var(--touch);
-  }
-
-  .check input { width: 20px; height: 20px; }
-
-  .weight-row {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 6px;
-  }
-
-  .weight-field {
-    display: flex;
-    align-items: center;
-    gap: 4px;
-    min-height: 36px;
-  }
-
-  .weight-field .label {
-    font-size: 10px;
-    font-weight: 500;
-    opacity: 0.6;
-    letter-spacing: 0.02em;
-  }
-
-  .weight-field input {
-    width: 72px;
-    min-height: 36px;
-    padding: 0 6px;
-    border: 1px solid var(--border);
-    border-radius: var(--radius);
-    background: #121217;
-    color: #fff;
-    font-family: "JetBrains Mono", ui-monospace, monospace;
-    font-size: 16px;
-    font-weight: 700;
-    text-align: right;
-  }
-
-  .weight-field .unit {
-    font-size: 11px;
-    color: var(--text-secondary);
-  }
-
-  .weight-field.is-invalid input { border-color: var(--exception-pink); }
-  .weight-field.is-warn input { border-color: #c4a035; }
-
-  .mouse-notes {
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-  }
-
-  .mouse-notes .label {
-    font-size: 10px;
-    font-weight: 500;
-    opacity: 0.6;
-  }
-
-  .mouse-notes textarea {
-    width: 100%;
-    min-height: 36px;
-    max-height: 72px;
-    resize: vertical;
-    padding: 6px 8px;
-    border: 1px solid var(--border);
-    border-radius: var(--radius);
-    background: #121217;
-    color: var(--text-primary);
-    font: 12px/1.3 Inter, "Segoe UI", sans-serif;
-  }
-
-  .tag-row {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 4px;
-    margin-bottom: 10px;
-  }
-
-  .tag-btn {
-    min-height: 36px;
+    min-height: var(--tap);
     padding: 0 10px;
-    border: 1px solid var(--border);
-    border-radius: var(--radius);
-    background: #25252c;
-    color: var(--text-primary);
-    font-weight: 600;
+    border: 1px solid var(--line-strong);
+    border-radius: var(--radius-sm);
+    background: var(--card);
+    font-size: 16px;
+    font-weight: 400;
+  }
+  .check { display: flex; align-items: center; gap: 10px; min-height: var(--tap); font-size: 16px; }
+  .check input { width: 24px; height: 24px; }
+
+  .tag-row { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
+  .tag-btn {
+    min-height: var(--tap);
+    padding: 0 14px;
+    border: 1px solid var(--line-strong);
+    border-radius: 999px;
+    background: var(--card);
+    font-weight: 700;
     cursor: pointer;
   }
+  .tag-btn.is-on { background: var(--brand); border-color: var(--brand); color: #fff; }
 
-  .tag-btn.is-on {
-    background: var(--action-blue);
-    border-color: var(--action-blue);
+  .toast {
+    position: fixed;
+    inset-inline: 16px;
+    bottom: 16px;
+    z-index: 60;
+    max-width: 520px;
+    margin-inline: auto;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 8px;
+    padding-inline-start: 16px;
+    background: var(--ink);
     color: #fff;
+    border-radius: var(--radius);
+    box-shadow: 0 8px 24px rgba(21, 34, 56, 0.3);
+    font-size: 16px;
+    font-weight: 600;
   }
+  .toast-text { flex: 1; }
+  .toast-action { background: #fff; color: var(--ink); min-width: 96px; }
+  /* From 700px the footer is pinned to the bottom: the Undo toast sits above it, not over its buttons. */
+  @media (min-width: 700px) {
+    .toast { bottom: calc(var(--tap) + 32px); }
+  }
+
+  /* ---------- Completion ---------- */
 
   .complete {
     position: fixed;
     inset: 0;
     z-index: 40;
-    background: rgba(18, 18, 23, 0.96);
     display: flex;
-    align-items: stretch;
     justify-content: center;
-    padding: 16px;
+    padding: 24px 16px;
     overflow: auto;
+    background: var(--bg);
   }
-
-  .complete-card {
-    width: min(960px, 100%);
-    display: flex;
-    flex-direction: column;
-    gap: 12px;
-  }
-
-  .complete-card h2 {
-    margin: 0;
-    font-size: 13px;
-    font-weight: 600;
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
-    color: var(--text-secondary);
-  }
-
-  .complete-metrics {
-    display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-    gap: 8px;
-  }
-
+  .complete-card { width: min(960px, 100%); display: flex; flex-direction: column; gap: 16px; }
+  .complete-card h2 { margin: 0; font-size: 26px; font-weight: 800; color: var(--sac-dark); }
+  .complete-metrics { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
   .metric {
-    background: var(--card-background);
-    border: 1px solid var(--border);
-    border-radius: var(--radius);
-    padding: 10px 12px;
     display: flex;
     flex-direction: column;
-    gap: 4px;
+    gap: 6px;
+    padding: 14px;
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    box-shadow: var(--shadow);
   }
-
-  .metric .label {
-    font-size: 10px;
-    font-weight: 500;
-    opacity: 0.6;
-    text-transform: uppercase;
-    letter-spacing: 0.06em;
-  }
-
-  .metric .value {
-    font-family: "JetBrains Mono", ui-monospace, monospace;
-    font-size: clamp(22px, 3vw, 36px);
-    font-weight: 800;
-    color: #fff;
-    line-height: 1;
-  }
-
-  .complete-ice h3 {
-    margin: 0 0 6px;
-    font-size: 11px;
-    font-weight: 600;
-    color: var(--text-secondary);
-    text-transform: uppercase;
-    letter-spacing: 0.06em;
-  }
-
+  .metric .label { font-size: 15px; font-weight: 700; color: var(--muted); }
+  .metric .value { font-family: var(--mono); font-size: clamp(22px, 3vw, 34px); font-weight: 800; color: var(--ink); line-height: 1.1; }
+  .complete-ice h3 { margin: 0 0 8px; font-size: 17px; font-weight: 800; }
   .sync-badge {
     align-self: flex-start;
-    padding: 6px 10px;
-    border-radius: var(--radius);
-    border: 1px solid var(--border);
-    color: var(--text-secondary);
-    font-size: 12px;
-    font-weight: 600;
+    padding: 8px 14px;
+    border-radius: 999px;
+    border: 1px solid var(--line-strong);
+    background: var(--card);
+    color: var(--muted);
+    font-size: 15px;
+    font-weight: 700;
   }
-
-  .sync-badge.is-ok {
-    color: #8ee0b8;
-    border-color: var(--action-green);
-  }
-
-  .sync-badge.is-bad {
-    color: #e7b7bd;
-    border-color: var(--exception-pink);
-  }
-
-  .complete-actions {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 8px;
-    align-items: center;
-  }
-
-  .complete-actions .btn-primary { min-height: 44px; padding: 0 16px; }
-  .complete-actions .btn:disabled { opacity: 0.4; cursor: not-allowed; }
+  .sync-badge.is-ok { color: var(--sac-dark); background: var(--sac-bg); border-color: #b7dfc8; }
+  .sync-badge.is-bad { color: var(--danger); background: var(--danger-bg); border-color: #f0b4b4; }
+  .complete-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 
   @media (max-width: 800px) {
     .complete-metrics { grid-template-columns: 1fr 1fr; }
+  }
+
+  @media (max-width: 699px) {
+    .topbar, .footbar { padding: 8px 12px; }
+    .topbar { flex-wrap: wrap; }
+    .board { padding: 10px; }
+    .footbar .btn-primary { flex: 1 1 100%; }
+    .station-no { font-size: 32px; }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .ice-card.expired { animation: none; box-shadow: 0 0 0 3px rgba(155, 28, 28, 0.45); }
+    .btn { transition: none; }
   }
 </style>
 
@@ -1118,88 +846,96 @@
 <body>
   <div id="setup" class="overlay">
     <div class="setup-card">
-      <h1>Sacrifice Tracker</h1>
+      <h1>מעקב הקרבה</h1>
       <div id="resumeBox" class="resume-box hidden"></div>
-      <div id="fileStatus" class="status-line">Loading files…</div>
-      <button type="button" id="btnRefreshSetup" class="btn btn-ghost">רענון נתונים מהגיליון</button>
+      <div id="fileStatus" class="status-line">טוען…</div>
       <div id="fileList" class="file-list"></div>
       <div id="stationSetup" class="station-setup hidden">
         <p id="stationSetupFile" class="lede"></p>
-        <div class="setup-label">Stations in parallel</div>
-        <div id="stationCountBtns" class="count-row"></div>
+        <div class="setup-label">כמה תחנות עובדות במקביל?</div>
+        <div id="stationCountBtns" class="count-row" role="group" aria-label="מספר תחנות"></div>
+        <div class="setup-label">מי עובד/ת בכל תחנה?</div>
         <div id="stationAssign" class="assign-list"></div>
         <div class="row">
-          <button type="button" id="btnStartStations" class="btn btn-primary" disabled>Start session</button>
-          <button type="button" id="btnSetupBack" class="btn btn-ghost">Back</button>
+          <button type="button" id="btnStartStations" class="btn btn-primary btn-lg" disabled>התחלת סשן</button>
+          <button type="button" id="btnSetupBack" class="btn btn-ghost">חזרה</button>
         </div>
       </div>
+      <button type="button" id="btnRefreshSetup" class="btn btn-ghost btn-refresh">רענון נתונים מהגיליון</button>
     </div>
   </div>
 
   <div id="app" class="app hidden">
     <header class="topbar">
-      <div class="topbar-line">
-        <span id="expTitle" class="topbar-title">Session</span>
-        <a id="expSheetLink" class="topbar-sheet hidden" href="#" target="_blank" rel="noopener noreferrer">Open planning sheet</a>
+      <div class="topbar-main">
+        <div class="topbar-line">
+          <span id="expTitle" class="topbar-title">סשן</span>
+          <a id="expSheetLink" class="topbar-sheet hidden" href="#" target="_blank" rel="noopener noreferrer">גיליון התכנון ↗</a>
+        </div>
+        <div id="expMeta" class="topbar-sub"></div>
       </div>
-      <div id="expMeta" class="topbar-sub"></div>
-      <div id="progressLabel" class="progress">0 / 0 done</div>
+      <div id="progressLabel" class="progress" aria-live="polite">0 / 0 הושלמו</div>
     </header>
 
     <main id="board" class="board">
-      <section class="col ice-col" aria-label="Ice timers">
-        <h2>Ice timers</h2>
+      <section class="col ice-col" aria-labelledby="iceHeading">
+        <h2 id="iceHeading">טיימרים לקרח</h2>
         <div id="iceList" class="ice-list"></div>
       </section>
 
-      <section class="col stations-col" aria-label="Dissection stations">
-        <h2>Active stations</h2>
+      <section class="col stations-col" aria-labelledby="stationsHeading">
+        <h2 id="stationsHeading">תחנות פעילות</h2>
         <div id="stations" class="stations"></div>
       </section>
 
-      <section class="col queue-col" aria-label="Upcoming mice">
-        <h2>Upcoming</h2>
+      <section class="col queue-col" aria-labelledby="queueHeading">
+        <h2 id="queueHeading">הבאים בתור</h2>
         <div id="queueList" class="queue-list" data-drop-queue="1"></div>
       </section>
     </main>
 
     <footer class="footbar">
       <div class="foot-subdued">
-        <button type="button" id="btnRefreshSheet" class="btn btn-ghost">רענון נתונים מהגיליון</button>
-        <button type="button" id="btnDownloadJson" class="btn btn-ghost">Download JSON</button>
-        <button type="button" id="btnNewSession" class="btn btn-ghost">New session</button>
+        <button type="button" id="btnRefreshSheet" class="btn btn-ghost">רענון מהגיליון</button>
+        <button type="button" id="btnDownloadJson" class="btn btn-ghost">גיבוי JSON</button>
+        <button type="button" id="btnNewSession" class="btn btn-ghost">סשן חדש</button>
       </div>
-      <span id="syncStatus" class="status-line"></span>
-      <button type="button" id="btnSync" class="btn btn-primary">Sync &amp; Export Session</button>
+      <span id="syncStatus" class="status-line" role="status" aria-live="polite"></span>
+      <button type="button" id="btnSync" class="btn btn-primary">סנכרון וייצוא</button>
     </footer>
   </div>
 
   <div id="completeScreen" class="complete hidden" aria-hidden="true">
     <div class="complete-card">
-      <h2>Session completed</h2>
+      <h2>הסשן הושלם</h2>
       <div id="completeMetrics" class="complete-metrics"></div>
-      <section class="complete-ice" aria-label="Ice timers">
-        <h3>Ice timers</h3>
+      <section class="complete-ice" aria-label="טיימרים לקרח">
+        <h3>טיימרים לקרח</h3>
         <div id="completeIce" class="ice-list"></div>
       </section>
-      <div id="completeSync" class="sync-badge">Local session saved · Cloud sync pending</div>
+      <div id="completeSync" class="sync-badge">נשמר במחשב · ממתין לסנכרון</div>
       <div class="complete-actions">
-        <button type="button" id="btnViewSheet" class="btn btn-primary" data-action="view-sheet" disabled>View synced spreadsheet</button>
-        <button type="button" id="btnCompleteJson" class="btn btn-ghost">Download JSON backup</button>
-        <button type="button" id="btnCompleteNew" class="btn btn-ghost">Start new session</button>
+        <button type="button" id="btnViewSheet" class="btn btn-primary" data-action="view-sheet" disabled>פתיחת הגיליון המסונכרן</button>
+        <button type="button" id="btnCompleteJson" class="btn btn-ghost">הורדת גיבוי JSON</button>
+        <button type="button" id="btnCompleteNew" class="btn btn-ghost">התחלת סשן חדש</button>
       </div>
     </div>
   </div>
 
-  <div id="modalRoot" class="modal hidden" role="dialog" aria-modal="true" aria-hidden="true">
+  <div id="modalRoot" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="modalTitle" aria-hidden="true">
     <div class="modal-card">
-      <h3 id="modalTitle">Modal</h3>
+      <h3 id="modalTitle">חלון</h3>
       <div id="modalBody"></div>
       <div class="modal-actions">
-        <button type="button" id="modalCancel" class="btn">Cancel</button>
-        <button type="button" id="modalSave" class="btn btn-primary">Save</button>
+        <button type="button" id="modalSave" class="btn btn-primary">שמירה</button>
+        <button type="button" id="modalCancel" class="btn btn-ghost">ביטול</button>
       </div>
     </div>
+  </div>
+
+  <div id="toast" class="toast hidden" role="status" aria-live="polite">
+    <span id="toastText" class="toast-text"></span>
+    <button type="button" id="toastAction" class="btn toast-action">ביטול</button>
   </div>
 
   <script>(function(){var p=new URLSearchParams(location.search);var ctx={spreadsheetId:p.get("spreadsheetId")||"",folderId:p.get("folderId")||"",sig:p.get("sig")||"",execUrl:"https://script.google.com/macros/s/AKfycbxxFL6L2P5q_FaFvW5n0sB6eTsZ7AYH-jNn_SNHbsKhpZlz8LvseeLEz--hse3u_8xmEg/exec"};window.PIPELINE_CONTEXT=ctx;window.PIPELINE_EXEC_URL=ctx.execUrl;})();</script>
@@ -1235,6 +971,10 @@
   var syncing = false;
   var refreshing = false;
   var completionSyncFired = false;
+  var UNDO_MS = 5000;
+  var toastTimer = null;
+  var toastCallback = null;
+  var focusBeforeModal = null;
 
   var el = {
     setup: document.getElementById('setup'),
@@ -1273,7 +1013,10 @@
     modalTitle: document.getElementById('modalTitle'),
     modalBody: document.getElementById('modalBody'),
     modalCancel: document.getElementById('modalCancel'),
-    modalSave: document.getElementById('modalSave')
+    modalSave: document.getElementById('modalSave'),
+    toast: document.getElementById('toast'),
+    toastText: document.getElementById('toastText'),
+    toastAction: document.getElementById('toastAction')
   };
 
   function init() {
@@ -1307,6 +1050,10 @@
     });
     if (el.btnStartStations) el.btnStartStations.addEventListener('click', confirmStationSetup);
     if (el.btnSetupBack) el.btnSetupBack.addEventListener('click', hideStationSetup);
+    if (el.toastAction) el.toastAction.addEventListener('click', onToastAction);
+    document.addEventListener('keydown', function (event) {
+      if (event.key === 'Escape' && modalContext) closeModal();
+    });
     el.app.addEventListener('click', onAppClick);
     if (el.completeScreen) el.completeScreen.addEventListener('click', onAppClick);
     document.addEventListener('pointerdown', onDragPointerDown, { passive: false });
@@ -1320,11 +1067,25 @@
   }
 
   function confirmNewSession() {
-    var message = pipeline.spreadsheetId
-      ? 'Clear this session from the computer and reload this experiment?'
-      : 'Clear this session from the computer?';
-    if (!confirm(message)) return;
-    endSession(true);
+    askConfirm({
+      title: 'להתחיל סשן חדש?',
+      html: pipeline.spreadsheetId
+        ? 'הסשן הנוכחי יימחק מהמחשב הזה והניסוי ייטען מחדש מהגיליון. מה שלא סונכרן יאבד.'
+        : 'הסשן הנוכחי יימחק מהמחשב הזה. מה שלא סונכרן יאבד.',
+      ok: 'מחיקה והתחלה מחדש',
+      danger: true,
+      onOk: function () { endSession(true); }
+    });
+  }
+
+  /** LTR island for IDs, tissue names and times inside Hebrew markup. */
+  function ltr(value) {
+    return '<bdi dir="ltr">' + escapeHtml(value) + '</bdi>';
+  }
+
+  /** Same for textContent: LRI ... PDI. */
+  function iso(value) {
+    return '\u2066' + String(value == null ? '' : value) + '\u2069';
   }
 
   var TRACKER_LIGHT_ = { ping: 1, getRequestResult: 1, loadPlanningSheet: 1, listPlanningFiles: 1 };
@@ -1566,7 +1327,7 @@
   }
 
   function warnStorageFailed_() {
-    var message = 'Autosave in this browser failed. Export now or download the JSON backup.';
+    var message = 'השמירה האוטומטית בדפדפן נכשלה. סנכרנו עכשיו או הורידו גיבוי JSON.';
     if (sessionActive && el.syncStatus) el.syncStatus.textContent = message;
     else if (el.fileStatus) el.fileStatus.textContent = message;
   }
@@ -1585,21 +1346,29 @@
       el.resumeBox.innerHTML = '';
       return;
     }
-    var name = (saved.source && saved.source.fileName) || 'Unfinished session';
+    var name = (saved.source && saved.source.fileName) || '';
     el.resumeBox.classList.remove('hidden');
     el.resumeBox.innerHTML =
-      '<div><strong>Unfinished session</strong><div class="muted">' + escapeHtml(name) + '</div></div>' +
+      '<div><strong>יש סשן שלא הסתיים במחשב הזה</strong>' +
+      (name ? '<div class="muted">' + ltr(name) + '</div>' : '') + '</div>' +
       '<div class="row">' +
-      '<button type="button" class="btn btn-primary" id="btnResume">Resume</button>' +
-      '<button type="button" class="btn btn-danger" id="btnDiscard">Discard</button>' +
+      '<button type="button" class="btn btn-primary" id="btnResume">המשך הסשן</button>' +
+      '<button type="button" class="btn btn-ghost" id="btnDiscard">מחיקה</button>' +
       '</div>';
     document.getElementById('btnResume').addEventListener('click', function () {
       startSession(saved);
     });
     document.getElementById('btnDiscard').addEventListener('click', function () {
-      if (!confirm('Discard the cached session on this computer?')) return;
-      removeStorage_(STORAGE_KEY);
-      showSavedResume();
+      askConfirm({
+        title: 'למחוק את הסשן השמור?',
+        html: 'כל מה שנרשם במחשב הזה ולא סונכרן יימחק.',
+        ok: 'מחיקה',
+        danger: true,
+        onOk: function () {
+          removeStorage_(STORAGE_KEY);
+          showSavedResume();
+        }
+      });
     });
   }
 
@@ -1608,32 +1377,32 @@
     if (el.resumeBox) el.resumeBox.classList.add('hidden');
     if (el.stationSetup) el.stationSetup.classList.add('hidden');
     if (el.fileStatus) {
-      el.fileStatus.textContent = 'Open Sacrifice Tracker from the link at the top of the experiment spreadsheet.';
+      el.fileStatus.textContent = 'פתחו את מעקב ההקרבה מהקישור שבראש גיליון הניסוי.';
     }
   }
 
   function loadFileList() {
-    el.fileStatus.textContent = 'Loading files…';
+    el.fileStatus.textContent = 'טוען קבצים…';
     el.fileList.innerHTML = '';
     gasRun('listPlanningFiles').then(function (files) {
       renderFileList(files || []);
     }).catch(function (error) {
       el.fileStatus.textContent = error && error.message
         ? error.message
-        : 'Could not list planning files. Check the network, then retry.';
+        : 'לא הצלחנו לטעון את רשימת הגיליונות. בדקו את החיבור ונסו שוב.';
     });
   }
 
   function renderFileList(files) {
     if (!files.length) {
-      el.fileStatus.textContent = 'No EXP_ planning sheets found in the folder.';
+      el.fileStatus.textContent = 'לא נמצאו בתיקייה גיליונות תכנון (EXP_).';
       return;
     }
-    el.fileStatus.textContent = 'Select a planning sheet:';
+    el.fileStatus.textContent = 'בחרו גיליון תכנון:';
     el.fileList.innerHTML = files.map(function (file) {
       var when = formatDateTime(file.lastUpdated);
       return '<button type="button" class="file-btn" data-file-id="' + escapeHtml(file.id) + '">' +
-        '<strong>' + escapeHtml(file.name) + '</strong>' +
+        '<strong>' + ltr(file.name) + '</strong>' +
         '<small>' + escapeHtml(when) + '</small></button>';
     }).join('');
     el.fileList.querySelectorAll('[data-file-id]').forEach(function (btn) {
@@ -1644,7 +1413,7 @@
   }
 
   function pickFile(fileId) {
-    el.fileStatus.textContent = 'Loading mice…';
+    el.fileStatus.textContent = 'טוען עכברים…';
     gasRun('loadPlanningSheet', trackerAuthFields_({
       fileId: fileId,
       spreadsheetId: fileId || pipeline.spreadsheetId || ''
@@ -1660,15 +1429,15 @@
       setupStudents = [];
       renderStationSetup();
     }).catch(function (error) {
-      el.fileStatus.textContent = error && error.message ? error.message : 'Failed to load sheet.';
+      el.fileStatus.textContent = error && error.message ? error.message : 'טעינת הגיליון נכשלה.';
     });
   }
 
   function refreshFromSheet() {
     if (!pipeline.spreadsheetId || refreshing) return;
     refreshing = true;
-    if (el.syncStatus) el.syncStatus.textContent = 'Refreshing from the planning sheet…';
-    if (el.fileStatus && !sessionActive) el.fileStatus.textContent = 'Refreshing from the planning sheet…';
+    if (el.syncStatus) el.syncStatus.textContent = 'מרענן מגיליון התכנון…';
+    if (el.fileStatus && !sessionActive) el.fileStatus.textContent = 'מרענן מגיליון התכנון…';
     gasRun('loadPlanningSheet', trackerAuthFields_({
       fileId: pipeline.spreadsheetId,
       spreadsheetId: pipeline.spreadsheetId
@@ -1678,7 +1447,7 @@
         state = hydrateState(mergeMiceIntoState(state, source));
         persist();
         renderAll();
-        if (el.syncStatus) el.syncStatus.textContent = 'Planning sheet merged.';
+        if (el.syncStatus) el.syncStatus.textContent = 'הנתונים מגיליון התכנון עודכנו.';
         return;
       }
       var saved = readSaved();
@@ -1688,11 +1457,11 @@
         showSavedResume();
       }
       pendingSource = source;
-      if (el.fileStatus) el.fileStatus.textContent = 'Planning sheet merged.';
+      if (el.fileStatus) el.fileStatus.textContent = 'הנתונים מגיליון התכנון עודכנו.';
       renderStationSetup();
     }).catch(function (error) {
       refreshing = false;
-      var message = error && error.message ? error.message : 'Failed to refresh the planning sheet.';
+      var message = error && error.message ? error.message : 'רענון גיליון התכנון נכשל.';
       if (el.syncStatus && sessionActive) el.syncStatus.textContent = message;
       if (el.fileStatus && !sessionActive) el.fileStatus.textContent = message;
     });
@@ -1713,6 +1482,12 @@
   function hasRecordedWork_(mouse) {
     if (!mouse) return false;
     if (mouse.status && mouse.status !== 'queued') return true;
+    return hasRecordedData_(mouse);
+  }
+
+  /** Anything typed or stamped on the mouse, regardless of where it sits. */
+  function hasRecordedData_(mouse) {
+    if (!mouse) return false;
     if (mouse.sacTime || mouse.bloodTime || mouse.generalNotes || mouse.notes) return true;
     if ((mouse.selectedOrgans || []).length) return true;
     if ((mouse.pathology || []).length) return true;
@@ -1842,11 +1617,11 @@
     el.fileList.classList.add('hidden');
     el.fileStatus.classList.add('hidden');
     el.stationSetup.classList.remove('hidden');
-    el.stationSetupFile.textContent = pendingSource.fileName || 'Planning sheet';
+    el.stationSetupFile.textContent = pendingSource.fileName || 'גיליון תכנון';
     var counts = '';
     for (var n = STATION_MIN; n <= STATION_MAX; n++) {
       counts += '<button type="button" class="count-btn' + (n === setupCount ? ' is-on' : '') +
-        '" data-count="' + n + '">' + n + '</button>';
+        '" data-count="' + n + '" aria-pressed="' + (n === setupCount ? 'true' : 'false') + '">' + n + '</button>';
     }
     el.stationCountBtns.innerHTML = counts;
     el.stationCountBtns.querySelectorAll('[data-count]').forEach(function (btn) {
@@ -1860,8 +1635,8 @@
     var fields = '';
     for (var i = 0; i < setupCount; i++) {
       var selected = setupStudents[i] || '';
-      fields += '<label class="field">Station ' + (i + 1) +
-        '<input type="text" autocomplete="off" placeholder="Type a name" data-setup-slot="' + i +
+      fields += '<label class="field">תחנה ' + (i + 1) +
+        '<input type="text" autocomplete="off" placeholder="שם" data-setup-slot="' + i +
         '" list="station-student-list" value="' + escapeHtml(selected) + '"></label>';
     }
     el.stationAssign.innerHTML = fields;
@@ -1894,6 +1669,17 @@
     pendingSource = null;
     hideStationSetup();
     startSession(createState(source, setupCount, names));
+    fillEmptyStations_();
+  }
+
+  /** A new session starts with every station holding the next queued mouse, like "save and next". */
+  function fillEmptyStations_() {
+    if (!state) return;
+    for (var i = 0; i < stationCount(); i++) {
+      if (!state.stationSlots[i]) pullNextInto(i);
+    }
+    persist();
+    renderAll();
   }
 
   function createState(source, stationCount, stationStudents) {
@@ -2050,6 +1836,8 @@
     completionSyncFired = false;
     stopTicks();
     stopWakeLock();
+    clearToast_();
+    closeModal();
     if (clearStorage) removeStorage_(STORAGE_KEY);
     if (clearStorage) removeStorage_(LEGACY_STORAGE_KEY);
     state = null;
@@ -2090,7 +1878,7 @@
     if (!state) return;
     var meta = (state.source && state.source.meta) || {};
     var source = state.source || {};
-    var title = meta['Experiment / Protocol'] || source.projectName || source.fileName || 'Session';
+    var title = meta['Experiment / Protocol'] || source.projectName || source.fileName || 'סשן';
     el.expTitle.textContent = title;
     var student = source.studentName || meta.Researcher || '';
     var project = source.projectName || '';
@@ -2098,7 +1886,7 @@
     if (student) bits.push(student);
     if (project && project !== title) bits.push(project);
     if (meta['Sacrifice date']) bits.push(meta['Sacrifice date']);
-    el.expMeta.textContent = bits.join(' · ');
+    el.expMeta.textContent = bits.map(iso).join(' · ');
     var sheetUrl = source.spreadsheetUrl || '';
     if (el.expSheetLink) {
       if (sheetUrl) {
@@ -2109,7 +1897,7 @@
       }
     }
     var done = allMice().filter(isTerminal).length;
-    el.progressLabel.innerHTML = done + '<span> / ' + allMice().length + ' done</span>';
+    el.progressLabel.innerHTML = '<bdi dir="ltr"><strong>' + done + '</strong> / ' + allMice().length + '</bdi> הושלמו';
     if (el.board) el.board.classList.toggle('no-blood', !hasBloodColumn());
     renderIce();
     renderStations();
@@ -2144,18 +1932,18 @@
 
   function iceMarkup() {
     var timers = (state.iceTimers || []).filter(function (timer) { return !timer.dismissed; });
-    if (!timers.length) return '<div class="muted">No blood on the bench.</div>';
+    if (!timers.length) return '<div class="muted">אין דגימות דם שממתינות לקרח.</div>';
     return timers.map(function (timer) {
       var mouse = mouseById(timer.mouseId);
       var ms = remainingMs(timer);
       var no = mouse ? String(mouse.mouseNo) : timer.mouseId;
       var tag = mouse && mouse.tag ? mouse.tag : '';
       return '<article class="ice-card ' + iceClass(ms) + '">' +
-        '<div class="ice-id"><span class="ice-no">#' + escapeHtml(no) + '</span>' +
-        (tag ? '<span class="ice-tag">' + escapeHtml(tag) + '</span>' : '') + '</div>' +
-        '<div class="time">' + formatCountdown(ms) + '</div>' +
+        '<div class="ice-id"><span class="ice-no">' + ltr('#' + no) + '</span>' +
+        (tag ? '<span class="ice-tag">' + ltr(tag) + '</span>' : '') + '</div>' +
+        '<div class="time">' + ltr(formatCountdown(ms)) + '</div>' +
         '<button type="button" class="ice-dismiss" data-action="ice-dismiss" data-mouse-id="' +
-        escapeHtml(timer.mouseId) + '">Moved to Ice</button></article>';
+        escapeHtml(timer.mouseId) + '">הועבר לקרח</button></article>';
     }).join('');
   }
 
@@ -2174,7 +1962,7 @@
 
   function routeMenuHtml(mouseId, slot) {
     var html = '<select class="station-route" data-mouse-id="' + escapeHtml(mouseId) + '" aria-label="תחנה" title="תחנה">';
-    html += '<option value="queue"' + (slot < 0 ? ' selected' : '') + '>המתנה</option>';
+    html += '<option value="queue"' + (slot < 0 ? ' selected' : '') + '>בתור</option>';
     var i;
     for (i = 0; i < stationCount(); i++) {
       html += '<option value="' + i + '"' + (slot === i ? ' selected' : '') + '>תחנה ' + (i + 1) + '</option>';
@@ -2187,20 +1975,23 @@
     var hint = '<div class="drop-hint">שחרר להחזרה להמתנה</div>';
     var ids = state.queueOrder || [];
     if (!ids.length) {
-      el.queueList.innerHTML = hint + '<div class="muted">Queue empty.</div>';
+      el.queueList.innerHTML = hint + '<div class="muted">אין עכברים בתור.</div>';
       return;
     }
     el.queueList.innerHTML = hint + ids.map(function (id) {
       var mouse = mouseById(id);
       if (!mouse) return '';
+      var meta = [mouse.cage, mouse.pyrat, mouse.genotype].filter(function (part) {
+        return String(part || '').trim();
+      });
       return '<article class="queue-item" draggable="false" data-mouse-id="' + escapeHtml(id) + '">' +
-        dragHandleHtml() + routeMenuHtml(id, -1) +
+        dragHandleHtml() +
         '<button type="button" class="queue-main" data-action="queue-select" data-mouse-id="' +
-        escapeHtml(id) + '"><span class="queue-no">#' + escapeHtml(mouse.mouseNo) + '</span>' +
-        '<span class="queue-tag">' + escapeHtml(mouse.tag || '') + '</span>' +
-        '<span class="queue-meta">' + escapeHtml(mouse.pyrat || '') +
-        (mouse.genotype ? ' · ' + escapeHtml(mouse.genotype) : '') +
-        '</span></button></article>';
+        escapeHtml(id) + '" aria-label="' + escapeHtml('שיבוץ עכבר ' + mouse.mouseNo + ' בתחנה פנויה') + '">' +
+        '<span class="queue-no">' + ltr('#' + mouse.mouseNo) + '</span>' +
+        (mouse.tag ? '<span class="queue-tag">' + ltr(mouse.tag) + '</span>' : '') +
+        (meta.length ? '<span class="queue-meta">' + meta.map(ltr).join('') + '</span>' : '') +
+        '</button>' + routeMenuHtml(id, -1) + '</article>';
     }).join('');
   }
 
@@ -2216,7 +2007,7 @@
         : 'שחרר לשיבוץ בתחנה ' + (i + 1);
       html += '<div class="station-slot" data-drop-slot="' + i + '">' + assign;
       if (!mouse) {
-        html += '<div class="station-empty"><span class="empty-rest">Tap a mouse from the queue</span>' +
+        html += '<div class="station-empty"><span class="empty-rest">התחנה פנויה. הקישו על עכבר בתור כדי לשבץ אותו כאן.</span>' +
           '<span class="drop-hint">' + hint + '</span></div>';
       } else {
         html += '<div class="drop-hint">' + hint + '</div>' + stationCardHtml(mouse, i);
@@ -2276,7 +2067,14 @@
     };
   }
 
+  function factHtml(label, value) {
+    return '<div class="fact"><span class="label">' + escapeHtml(label) + '</span><span class="value">' +
+      ltr(String(value || '').trim() || '—') + '</span></div>';
+  }
+
   function stationCardHtml(mouse, slot) {
+    var id = escapeHtml(mouse.id);
+    var anyDot = false;
     var chips = ((state.source && state.source.chips) || []).map(function (name) {
       var vis = chipVisual(mouse, name);
       var cls = 'chip';
@@ -2285,81 +2083,70 @@
       if (vis.path) cls += ' is-path';
       if (vis.swap) cls += ' is-swap';
       var dots = '';
-      if (vis.missing) dots += '<i class="dot dot-missing"></i>';
-      if (vis.path) dots += '<i class="dot dot-path"></i>';
-      if (vis.swap) dots += '<i class="dot dot-swap"></i>';
-      return '<button type="button" class="' + cls + '" data-chip="' + escapeHtml(name) +
-        '" data-mouse-id="' + escapeHtml(mouse.id) + '"><span class="chip-name">' + escapeHtml(name) +
-        '</span>' + (dots ? '<span class="dots">' + dots + '</span>' : '') + '</button>';
+      if (vis.missing) dots += '<i class="dot dot-missing" aria-hidden="true"></i>';
+      if (vis.path) dots += '<i class="dot dot-path" aria-hidden="true"></i>';
+      if (vis.swap) dots += '<i class="dot dot-swap" aria-hidden="true"></i>';
+      if (dots) anyDot = true;
+      return '<button type="button" class="' + cls + '" aria-pressed="' + (vis.selected ? 'true' : 'false') +
+        '" data-chip="' + escapeHtml(name) + '" data-mouse-id="' + id + '"><span class="chip-name" dir="ltr">' +
+        escapeHtml(name) + '</span>' + (dots ? '<span class="dots">' + dots + '</span>' : '') + '</button>';
     }).join('');
+    var legend = anyDot
+      ? '<div class="legend"><span><i class="dot dot-missing"></i>חסר</span>' +
+        '<span><i class="dot dot-path"></i>פתולוגיה / PFA</span><span><i class="dot dot-swap"></i>החלפה</span></div>'
+      : '';
 
     var sacCtl = mouse.sacTime
-      ? '<button type="button" class="stamp stamp-sac" data-action="sac" data-mouse-id="' +
-        escapeHtml(mouse.id) + '" title="Click to restamp"><span class="stamp-label">Sacrificed</span>' +
-        '<span class="stamp-time">' + escapeHtml(mouse.sacTime) + '</span></button>'
-      : '<button type="button" class="btn btn-sac" data-action="sac" data-mouse-id="' +
-        escapeHtml(mouse.id) + '">Sacrifice Now</button>';
+      ? '<button type="button" class="stamp stamp-sac" data-action="sac" data-mouse-id="' + id +
+        '" title="הקשה תציע להחליף את השעה"><span class="stamp-label">הוקרב בשעה</span>' +
+        '<span class="stamp-time">' + ltr(mouse.sacTime) + '</span></button>'
+      : '<button type="button" class="btn btn-sac" data-action="sac" data-mouse-id="' + id + '">הקרבה עכשיו</button>';
 
     var bloodCtl = '';
     if (hasBloodColumn()) {
       if (mouse.bloodTime && mouse.bloodTime !== 'N/A') {
-        bloodCtl = '<button type="button" class="stamp stamp-blood" data-action="blood" data-mouse-id="' +
-          escapeHtml(mouse.id) + '" title="Click to restamp"><span class="stamp-label">Blood</span>' +
-          '<span class="stamp-time">' + escapeHtml(mouse.bloodTime) + '</span></button>';
+        bloodCtl = '<button type="button" class="stamp stamp-blood" data-action="blood" data-mouse-id="' + id +
+          '" title="הקשה תציע להחליף את השעה"><span class="stamp-label">דם נלקח בשעה</span>' +
+          '<span class="stamp-time">' + ltr(mouse.bloodTime) + '</span></button>';
       } else if (!mouse.sacTime) {
         bloodCtl = '<button type="button" class="btn btn-blood is-locked" disabled data-action="blood" data-mouse-id="' +
-          escapeHtml(mouse.id) + '">Blood Drawn</button>';
+          id + '">דם (אחרי ההקרבה)</button>';
       } else {
-        bloodCtl = '<button type="button" class="btn btn-blood" data-action="blood" data-mouse-id="' +
-          escapeHtml(mouse.id) + '">Blood Drawn</button>';
+        bloodCtl = '<button type="button" class="btn btn-blood" data-action="blood" data-mouse-id="' + id + '">נלקח דם</button>';
       }
     }
 
-    var selectedCount = (mouse.selectedOrgans || []).length;
-    var toolDis = selectedCount ? '' : ' disabled';
+    var toolDis = (mouse.selectedOrgans || []).length ? '' : ' disabled';
+    var facts = factHtml('כלוב', mouse.cage) + factHtml('סימון אוזן', mouse.tag) + factHtml('PyRAT ID', mouse.pyrat);
+    if (mouse.genotype) facts += factHtml('גנוטיפ', mouse.genotype);
+    if (mouse.treatment) facts += factHtml('טיפול', mouse.treatment);
 
-    return '<article class="station-card" draggable="false" data-slot="' + slot + '" data-mouse-id="' + escapeHtml(mouse.id) + '">' +
+    return '<article class="station-card" draggable="false" data-slot="' + slot + '" data-mouse-id="' + id + '">' +
+      '<div class="card-top">' +
       '<div class="card-move">' + dragHandleHtml() + routeMenuHtml(mouse.id, slot) + '</div>' +
+      '<button type="button" class="btn btn-missing" data-action="missing" data-mouse-id="' + id + '">חסר / מת</button>' +
+      '</div>' +
       '<header class="station-id">' +
-      '<div>' +
-      '<div class="station-id-top">' +
-      '<span class="station-no">#' + escapeHtml(mouse.mouseNo) + '</span>' +
-      (mouse.sex ? '<span class="station-sex">' + escapeHtml(mouse.sex) + '</span>' : '') +
-      '</div>' +
-      '<div class="station-facts">' +
-      '<span class="fact"><span class="label">Cage</span><span class="value">' + escapeHtml(mouse.cage || '—') + '</span></span>' +
-      '<span class="fact"><span class="label">Ear tag</span><span class="value">' + escapeHtml(mouse.tag || '—') + '</span></span>' +
-      '</div>' +
-      '</div>' +
-      '<div class="station-badges">' +
-      '<div class="station-pyrat"><span class="label">PyRat</span><span class="value">' +
-      escapeHtml(mouse.pyrat || '—') + '</span></div>' +
-      (mouse.genotype ? '<span class="geno-label">' + escapeHtml(mouse.genotype) + '</span>' : '') +
-      '</div>' +
+      '<div class="station-id-top"><span class="station-no">' + ltr('#' + mouse.mouseNo) + '</span>' +
+      (mouse.sex ? '<span class="station-sex" dir="ltr">' + escapeHtml(mouse.sex) + '</span>' : '') + '</div>' +
+      '<div class="station-facts">' + facts + '</div>' +
       '</header>' +
       '<div class="station-times' + (hasBloodColumn() ? '' : ' times-one') + '">' + sacCtl + bloodCtl + '</div>' +
       weightFieldsHtml(mouse) +
-      '<button type="button" class="btn btn-missing" data-action="missing" data-mouse-id="' +
-      escapeHtml(mouse.id) + '">Missing / Dead</button>' +
-      '<section class="anatomy">' +
-      '<h3>Anatomy exceptions</h3>' +
-      '<div class="chip-grid">' + chips + '</div>' +
-      '</section>' +
+      '<section class="anatomy" aria-label="חריגות באיברים">' +
+      '<h3>חריגות באיברים</h3>' +
+      '<p class="hint">רק כשמשהו לא תקין: מסמנים איבר אחד או יותר, ואז בוחרים פעולה. איבר שלא סומן נאסף כרגיל.</p>' +
+      '<div class="chip-grid">' + chips + '</div>' + legend +
       '<div class="station-tools">' +
-      '<button type="button" class="btn btn-tool" data-action="mark-missing" data-mouse-id="' + escapeHtml(mouse.id) +
-      '"' + toolDis + '>Mark Missing</button>' +
-      '<button type="button" class="btn btn-tool" data-action="swap-internal" data-mouse-id="' + escapeHtml(mouse.id) +
-      '"' + toolDis + '>Internal Swap</button>' +
-      '<button type="button" class="btn btn-tool" data-action="swap-cross" data-mouse-id="' + escapeHtml(mouse.id) +
-      '"' + toolDis + '>Cross Swap</button>' +
-      '<button type="button" class="btn btn-tool" data-action="pathology" data-mouse-id="' + escapeHtml(mouse.id) +
-      '"' + toolDis + '>Pathology / PFA</button>' +
+      '<button type="button" class="btn btn-tool" data-action="mark-missing" data-mouse-id="' + id + '"' + toolDis + '>איבר חסר</button>' +
+      '<button type="button" class="btn btn-tool" data-action="swap-internal" data-mouse-id="' + id + '"' + toolDis + '>החלפה פנימית</button>' +
+      '<button type="button" class="btn btn-tool" data-action="swap-cross" data-mouse-id="' + id + '"' + toolDis + '>החלפה בין עכברים</button>' +
+      '<button type="button" class="btn btn-tool" data-action="pathology" data-mouse-id="' + id + '"' + toolDis + '>פתולוגיה / PFA</button>' +
       '</div>' +
-      '<label class="mouse-notes"><span class="label">General notes</span>' +
-      '<textarea data-general-notes="1" data-mouse-id="' + escapeHtml(mouse.id) + '">' +
-      escapeHtml(mouse.generalNotes || '') + '</textarea></label>' +
-      '<button type="button" class="btn btn-primary btn-next" data-action="save-next" data-mouse-id="' +
-      escapeHtml(mouse.id) + '">Save &amp; Next Mouse</button>' +
+      '</section>' +
+      '<label class="mouse-notes"><span class="label">הערות כלליות</span>' +
+      '<textarea data-general-notes="1" data-mouse-id="' + id + '">' + escapeHtml(mouse.generalNotes || '') + '</textarea></label>' +
+      '<button type="button" class="btn btn-primary btn-next" data-action="save-next" data-mouse-id="' + id + '">שמור והבא</button>' +
       '</article>';
   }
 
@@ -2372,7 +2159,7 @@
       var cls = 'weight-field';
       if (draft.invalid) cls += ' is-invalid';
       if (draft.value && weightWarn(field, draft.value)) cls += ' is-warn';
-      return '<label class="' + cls + '"><span class="label">' + escapeHtml(field.label) + '</span>' +
+      return '<label class="' + cls + '"><span class="label" dir="auto">' + escapeHtml(field.label) + '</span>' +
         '<input type="text" inputmode="decimal" autocomplete="off" data-weight-key="' + escapeHtml(field.key) +
         '" data-mouse-id="' + escapeHtml(mouse.id) + '" value="' + escapeHtml(raw) + '">' +
         '<span class="unit">' + escapeHtml(field.unit || 'g') + '</span></label>';
@@ -2401,8 +2188,8 @@
     var selected = (state.stationStudents && state.stationStudents[slot]) || '';
     var students = (state.source && state.source.students) || [];
     ensureStudentList_(students);
-    return '<label class="station-student"><span class="label">Station ' + (slot + 1) + '</span>' +
-      '<input type="text" autocomplete="off" placeholder="Type a name" data-station-slot="' + slot +
+    return '<label class="station-student"><span class="label">תחנה ' + (slot + 1) + '</span>' +
+      '<input type="text" autocomplete="off" placeholder="שם" data-station-slot="' + slot +
       '" list="station-student-list" value="' + escapeHtml(selected) + '"></label>';
   }
 
@@ -2459,7 +2246,7 @@
   function requireSelection(mouse) {
     var selected = selectedOrgans(mouse);
     if (!selected.length) {
-      el.syncStatus.textContent = 'Select one or more organs first.';
+      el.syncStatus.textContent = 'קודם מסמנים איבר אחד או יותר.';
       return null;
     }
     return selected;
@@ -2503,7 +2290,7 @@
     if (!mouse || mouse.status !== 'queued') return;
     var slot = firstEmptySlot();
     if (slot < 0) {
-      el.syncStatus.textContent = 'All stations are full.';
+      el.syncStatus.textContent = 'כל התחנות תפוסות.';
       return;
     }
     routeMouse_(mouseId, { type: 'slot', index: slot });
@@ -2750,17 +2537,37 @@
     return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
   }
 
-  function stampSac(mouseId) {
+  function stampSac(mouseId, confirmed) {
     var mouse = mouseById(mouseId);
     if (!mouse) return;
+    if (mouse.sacTime && !confirmed) {
+      askConfirm({
+        title: 'להחליף את שעת ההקרבה?',
+        html: 'לעכבר ' + ltr('#' + mouse.mouseNo) + ' כבר נרשמה הקרבה בשעה ' + ltr(mouse.sacTime) +
+          '. להחליף אותה בשעה הנוכחית?',
+        ok: 'החלפת השעה',
+        onOk: function () { stampSac(mouseId, true); }
+      });
+      return;
+    }
     mouse.sacTime = stampNow();
     persist();
     renderStations();
   }
 
-  function stampBlood(mouseId) {
+  function stampBlood(mouseId, confirmed) {
     var mouse = mouseById(mouseId);
     if (!hasBloodColumn() || !mouse || !mouse.sacTime) return;
+    if (mouse.bloodTime && mouse.bloodTime !== 'N/A' && !confirmed) {
+      askConfirm({
+        title: 'להחליף את שעת לקיחת הדם?',
+        html: 'לעכבר ' + ltr('#' + mouse.mouseNo) + ' כבר נרשמה לקיחת דם בשעה ' + ltr(mouse.bloodTime) +
+          '. להחליף אותה בשעה הנוכחית?',
+        ok: 'החלפת השעה',
+        onOk: function () { stampBlood(mouseId, true); }
+      });
+      return;
+    }
     mouse.bloodTime = stampNow();
     var existing = state.iceTimers.filter(function (timer) {
       return String(timer.mouseId) === String(mouseId) && !timer.dismissed;
@@ -2801,25 +2608,123 @@
     renderStations();
   }
 
+  /** "Missing / Dead" acts at once (no dialog mid-dissection); a 5-second Undo toast covers a mis-tap. */
   function markMissing(mouseId) {
     var mouse = mouseById(mouseId);
-    if (!mouse) return;
-    archiveMouse(mouse, 'missing');
-    var slot = slotOfMouse(mouseId);
-    if (slot >= 0) pullNextInto(slot);
-    persist();
-    renderAll();
+    if (!mouse || isTerminal(mouse)) return;
+    archiveWithUndo_(mouse, 'missing');
   }
 
-  function saveAndNext(mouseId) {
+  /** Save & Next without a sacrifice time leaves the sheet row blank, so it asks first. */
+  function saveAndNext(mouseId, confirmed) {
     var mouse = mouseById(mouseId);
-    if (!mouse) return;
-    if (hasBloodColumn() && !mouse.bloodTime) mouse.bloodTime = 'N/A';
-    archiveMouse(mouse, 'done');
-    var slot = slotOfMouse(mouseId);
-    if (slot >= 0) pullNextInto(slot);
+    if (!mouse || isTerminal(mouse)) return;
+    if (!mouse.sacTime && !confirmed) {
+      askConfirm({
+        title: 'לא נרשמה שעת הקרבה',
+        html: 'לעכבר ' + ltr('#' + mouse.mouseNo) + ' אין שעת הקרבה, והשדה בגיליון יישאר ריק. ' +
+          'אפשר לבטל, להקיש "הקרבה עכשיו", ואז לשמור.',
+        ok: 'לשמור בלי שעה',
+        danger: true,
+        onOk: function () { saveAndNext(mouseId, true); }
+      });
+      return;
+    }
+    archiveWithUndo_(mouse, 'done');
+  }
+
+  function archiveWithUndo_(mouse, status) {
+    var before = {
+      notes: mouse.notes || '',
+      selected: selectedOrgans(mouse),
+      bloodTime: mouse.bloodTime || ''
+    };
+    if (status === 'done' && hasBloodColumn() && !mouse.bloodTime) mouse.bloodTime = 'N/A';
+    archiveMouse(mouse, status);
+    var slot = slotOfMouse(mouse.id);
+    var pulledId = null;
+    if (slot >= 0) {
+      pullNextInto(slot);
+      pulledId = state.stationSlots[slot] ? String(state.stationSlots[slot]) : null;
+    }
     persist();
     renderAll();
+    var mouseId = String(mouse.id);
+    var text = 'עכבר ' + iso('#' + mouse.mouseNo) + (status === 'missing' ? ' סומן חסר / מת' : ' נשמר');
+    showToast(text, 'ביטול', function () { undoArchive_(mouseId, slot, pulledId, before); });
+  }
+
+  /**
+   * Puts an archived mouse back. It returns to its station when the station is empty or still holds
+   * the mouse that was pulled in and nothing was recorded on it (that one goes back to the head of
+   * the queue). Otherwise it goes to the head of the queue.
+   */
+  function undoArchive_(mouseId, slot, pulledId, before) {
+    var mouse = mouseById(mouseId);
+    if (!state || !mouse || !isTerminal(mouse)) return false;
+    mouse.notes = before.notes;
+    mouse.selectedOrgans = before.selected;
+    mouse.bloodTime = before.bloodTime;
+    mouse.status = 'queued';
+    state.completedAtMs = null;
+    completionSyncFired = false;
+    var placed = false;
+    if (slot >= 0 && slot < stationCount()) {
+      var current = state.stationSlots[slot] ? String(state.stationSlots[slot]) : '';
+      var pulled = pulledId ? mouseById(pulledId) : null;
+      var pulledUntouched = !!(pulled && current === String(pulledId) && !hasRecordedData_(pulled));
+      if (!current || pulledUntouched) {
+        if (pulledUntouched) {
+          pulled.status = 'queued';
+          pulled.student = '';
+          takeQueue_(pulledId);
+          state.queueOrder.unshift(String(pulledId));
+        }
+        state.stationSlots[slot] = String(mouse.id);
+        mouse.status = 'active';
+        mouse.student = (state.stationStudents && state.stationStudents[slot]) || '';
+        placed = true;
+      }
+    }
+    if (!placed) {
+      takeQueue_(mouse.id);
+      state.queueOrder.unshift(String(mouse.id));
+    }
+    persist();
+    renderAll();
+    return true;
+  }
+
+  function showToast(text, actionLabel, onAction) {
+    clearToast_();
+    if (!el.toast) return;
+    el.toastText.textContent = text;
+    toastCallback = onAction || null;
+    el.toastAction.textContent = actionLabel || '';
+    el.toastAction.classList.toggle('hidden', !onAction);
+    el.toast.classList.remove('hidden');
+    toastTimer = setTimeout(clearToast_, UNDO_MS);
+  }
+
+  function clearToast_() {
+    if (toastTimer) clearTimeout(toastTimer);
+    toastTimer = null;
+    toastCallback = null;
+    if (el.toast) el.toast.classList.add('hidden');
+  }
+
+  function onToastAction() {
+    var callback = toastCallback;
+    clearToast_();
+    if (callback) callback();
+  }
+
+  /** In-page confirm. window.confirm is unreliable inside the Google Sites iframe. */
+  function askConfirm(opts) {
+    openModal(opts.title, '<p>' + opts.html + '</p>', { type: 'confirm', onOk: opts.onOk }, {
+      ok: opts.ok,
+      danger: !!opts.danger
+    });
   }
 
   function archiveMouse(mouse, status) {
@@ -2845,12 +2750,12 @@
       return;
     }
     var opts = organSelectHtml(organOptions(), 'organA') + organSelectHtml(organOptions(), 'organB');
-    openModal('Internal Swap — #' + mouse.mouseNo, opts, { type: 'internal', mouseId: mouseId });
+    openModal('החלפה פנימית — ' + iso('#' + mouse.mouseNo), opts, { type: 'internal', mouseId: mouseId });
   }
 
   function applyInternalSwap(mouse, organA, organB) {
     if (!organA || !organB || organA === organB) {
-      el.syncStatus.textContent = 'Pick two different organs.';
+      el.syncStatus.textContent = 'בחרו שני איברים שונים.';
       return false;
     }
     mouse.internalSwaps.push({ a: organA, b: organB });
@@ -2864,12 +2769,12 @@
     if (!selected) return;
     var others = allMice().filter(function (item) { return String(item.id) !== String(mouseId); });
     var mouseOpts = others.map(function (item) {
-      return '<option value="' + escapeHtml(item.id) + '">#' + escapeHtml(item.mouseNo) +
-        (item.tag ? ' ' + escapeHtml(item.tag) : '') + '</option>';
+      return '<option value="' + escapeHtml(item.id) + '">' + escapeHtml(iso('#' + item.mouseNo +
+        (item.tag ? ' ' + item.tag : ''))) + '</option>';
     }).join('');
-    var body = '<p class="field">Tissues: ' + escapeHtml(selected.join(', ')) + '</p>' +
-      '<label class="field">Other mouse<select id="otherMouse">' + mouseOpts + '</select></label>';
-    openModal('Cross-Mouse Swap — #' + mouse.mouseNo, body, {
+    var body = '<p class="field">רקמות: ' + selected.map(ltr).join(', ') + '</p>' +
+      '<label class="field">העכבר השני<select id="otherMouse">' + mouseOpts + '</select></label>';
+    openModal('החלפה בין עכברים — ' + iso('#' + mouse.mouseNo), body, {
       type: 'cross',
       mouseId: mouseId,
       organs: selected
@@ -2882,13 +2787,13 @@
     var selected = requireSelection(mouse);
     if (!selected) return;
     var tags = PATHOLOGY_TAGS.map(function (tag) {
-      return '<button type="button" class="tag-btn" data-tag="' + escapeHtml(tag) + '">' + escapeHtml(tag) + '</button>';
+      return '<button type="button" class="tag-btn" aria-pressed="false" data-tag="' + escapeHtml(tag) + '">' + escapeHtml(tag) + '</button>';
     }).join('');
-    var body = '<p class="field">Organs: ' + escapeHtml(selected.join(', ')) + '</p>' +
-      '<div class="tag-row">' + tags + '</div>' +
-      '<label class="field">Observation<input type="text" id="pathText" autocomplete="off"></label>' +
-      '<label class="check"><input type="checkbox" id="pathPfa"> Sent to PFA</label>';
-    openModal('Pathology / PFA — #' + mouse.mouseNo, body, {
+    var body = '<p class="field">איברים: ' + selected.map(ltr).join(', ') + '</p>' +
+      '<div class="tag-row" dir="ltr">' + tags + '</div>' +
+      '<label class="field">תיאור<input type="text" id="pathText" autocomplete="off" dir="auto"></label>' +
+      '<label class="check"><input type="checkbox" id="pathPfa"> נשלח ל-PFA</label>';
+    openModal('פתולוגיה / PFA — ' + iso('#' + mouse.mouseNo), body, {
       type: 'pathology',
       mouseId: mouseId,
       organs: selected
@@ -2899,21 +2804,31 @@
     var opts = organs.map(function (name) {
       return '<option value="' + escapeHtml(name) + '">' + escapeHtml(name) + '</option>';
     }).join('');
-    return '<label class="field">' + (id === 'organB' ? 'Organ B' : (id === 'organA' ? 'Organ A' : 'Organ')) +
-      '<select id="' + id + '">' + opts + '</select></label>';
+    return '<label class="field">' + (id === 'organB' ? 'איבר ב׳' : (id === 'organA' ? 'איבר א׳' : 'איבר')) +
+      '<select id="' + id + '" dir="ltr">' + opts + '</select></label>';
   }
 
-  function openModal(title, body, context) {
+  function openModal(title, body, context, buttons) {
+    buttons = buttons || {};
+    if (!modalContext) focusBeforeModal = document.activeElement || null;
     modalContext = context;
     el.modalTitle.textContent = title;
     el.modalBody.innerHTML = body;
+    el.modalSave.textContent = buttons.ok || 'שמירה';
+    el.modalSave.className = 'btn ' + (buttons.danger ? 'btn-danger' : 'btn-primary');
     el.modalBody.querySelectorAll('.tag-btn').forEach(function (btn) {
       btn.addEventListener('click', function () {
-        btn.classList.toggle('is-on');
+        var on = btn.classList.toggle('is-on');
+        btn.setAttribute('aria-pressed', on ? 'true' : 'false');
       });
     });
     el.modalRoot.classList.remove('hidden');
     el.modalRoot.setAttribute('aria-hidden', 'false');
+    // A confirm opens on Cancel so a second accidental tap cannot confirm it.
+    var first = context && context.type === 'confirm'
+      ? el.modalCancel
+      : el.modalBody.querySelector('select, input, button');
+    if (first && first.focus) first.focus();
   }
 
   function closeModal() {
@@ -2921,10 +2836,19 @@
     el.modalRoot.classList.add('hidden');
     el.modalRoot.setAttribute('aria-hidden', 'true');
     el.modalBody.innerHTML = '';
+    var back = focusBeforeModal;
+    focusBeforeModal = null;
+    if (back && back.focus && document.body && document.body.contains && document.body.contains(back)) back.focus();
   }
 
   function saveModal() {
     if (!modalContext) return;
+    if (modalContext.type === 'confirm') {
+      var onOk = modalContext.onOk;
+      closeModal();
+      if (onOk) onOk();
+      return;
+    }
     var mouse = mouseById(modalContext.mouseId);
     if (!mouse) {
       closeModal();
@@ -2937,7 +2861,7 @@
       var other = mouseById(valueOf('otherMouse'));
       var tissues = modalContext.organs || [];
       if (!other || !tissues.length) {
-        el.syncStatus.textContent = 'Pick another mouse.';
+        el.syncStatus.textContent = 'בחרו עכבר אחר.';
         return;
       }
       tissues.forEach(function (tissue) {
@@ -2953,7 +2877,7 @@
       var text = valueOf('pathText');
       var pfa = !!(document.getElementById('pathPfa') && document.getElementById('pathPfa').checked);
       if (!tags.length && !text && !pfa) {
-        el.syncStatus.textContent = 'Add a tag, a note, or PFA.';
+        el.syncStatus.textContent = 'הוסיפו תגית, תיאור או PFA.';
         return;
       }
       (modalContext.organs || []).forEach(function (organ) {
@@ -3158,12 +3082,20 @@
   function onSync(opts) {
     opts = opts || {};
     if (!state || syncing) return;
-    if (!opts.auto) {
+    if (!opts.auto && !opts.confirmed) {
       var leftover = (state.queueOrder || []).length + state.stationSlots.filter(Boolean).length;
-      if (leftover && !confirm('Some mice are not archived yet. Export anyway?')) return;
+      if (leftover) {
+        askConfirm({
+          title: 'יש עכברים שעוד לא הסתיימו',
+          html: ltr(String(leftover)) + ' עכברים עדיין בתור או בתחנות. לסנכרן את מה שיש עכשיו? אפשר לסנכרן שוב בהמשך.',
+          ok: 'סנכרון עכשיו',
+          onOk: function () { onSync({ confirmed: true }); }
+        });
+        return;
+      }
     }
     syncing = true;
-    el.syncStatus.textContent = 'Uploading…';
+    el.syncStatus.textContent = 'מעלה…';
     el.btnSync.disabled = true;
     renderComplete();
     var payload = buildPayload();
@@ -3177,16 +3109,16 @@
       persist();
       el.btnSync.disabled = false;
       var url = state.exportUrl || '';
-      el.syncStatus.innerHTML = 'Saved' + (state.exportFileName ? ': ' + escapeHtml(state.exportFileName) : '') +
-        (url ? ' · <a href="' + escapeHtml(url) + '" target="_blank" rel="noopener">Open sheet</a>' : '');
+      el.syncStatus.innerHTML = 'נשמר' + (state.exportFileName ? ': ' + ltr(state.exportFileName) : '') +
+        (url ? ' · <a href="' + escapeHtml(url) + '" target="_blank" rel="noopener">פתיחת הגיליון</a>' : '');
       renderComplete();
     }).catch(function (error) {
       syncing = false;
       state.lastSyncOk = false;
       persist();
       el.btnSync.disabled = false;
-      el.syncStatus.textContent = (error && error.message ? error.message : 'Export failed.') +
-        ' JSON backup is available.';
+      el.syncStatus.textContent = (error && error.message ? error.message : 'הסנכרון נכשל.') +
+        ' אפשר להוריד גיבוי JSON.';
       renderComplete();
       if (!opts.auto) downloadJsonBackup();
     });
@@ -3210,32 +3142,33 @@
     var startMs = state.startedAtMs || endMs;
     if (el.completeMetrics) {
       el.completeMetrics.innerHTML =
-        metricHtml('Completed', String(done)) +
-        metricHtml('Missing', String(missing)) +
-        metricHtml('Duration', formatDuration(endMs - startMs)) +
-        metricHtml('Sac times', sacRange());
+        metricHtml('הושלמו', String(done)) +
+        metricHtml('חסרים / מתים', String(missing)) +
+        metricHtml('משך', formatDuration(endMs - startMs), true) +
+        metricHtml('שעות הקרבה', sacRange());
     }
-    var cloud = 'Cloud sync pending';
+    var cloud = 'ממתין לסנכרון';
     var badge = '';
-    if (syncing) cloud = 'Cloud sync in progress';
+    if (syncing) cloud = 'מסנכרן…';
     else if (state.lastSyncOk === true) {
-      cloud = 'Cloud sync verified';
+      cloud = 'הסנכרון הצליח';
       badge = ' is-ok';
     } else if (state.lastSyncOk === false) {
-      cloud = 'Cloud sync failed';
+      cloud = 'הסנכרון נכשל';
       badge = ' is-bad';
     }
     if (el.completeSync) {
       el.completeSync.className = 'sync-badge' + badge;
-      el.completeSync.textContent = 'Local session saved · ' + cloud;
+      el.completeSync.textContent = 'נשמר במחשב · ' + cloud;
     }
     if (el.btnViewSheet) el.btnViewSheet.disabled = !(state.exportUrl && state.lastSyncOk === true);
     renderIce();
   }
 
-  function metricHtml(label, value) {
+  /** plainText: a Hebrew value that already isolates its numbers (the duration); others are LTR islands. */
+  function metricHtml(label, value, plainText) {
     return '<div class="metric"><span class="label">' + escapeHtml(label) + '</span><span class="value">' +
-      escapeHtml(value) + '</span></div>';
+      (plainText ? escapeHtml(value) : ltr(value)) + '</span></div>';
   }
 
   function formatDuration(ms) {
@@ -3243,9 +3176,9 @@
     var hours = Math.floor(sec / 3600);
     var minutes = Math.floor((sec % 3600) / 60);
     var seconds = sec % 60;
-    if (hours) return hours + 'h ' + minutes + 'm';
-    if (minutes) return minutes + 'm ' + seconds + 's';
-    return seconds + 's';
+    if (hours) return iso(hours + ':' + String(minutes).padStart(2, '0')) + ' שע׳';
+    if (minutes) return iso(minutes + ':' + String(seconds).padStart(2, '0')) + ' דק׳';
+    return iso(String(seconds)) + ' שנ׳';
   }
 
   function timeToMin(text) {
@@ -3367,7 +3300,7 @@
     if (!iso) return '';
     var d = new Date(iso);
     if (isNaN(d.getTime())) return String(iso);
-    return d.toLocaleString();
+    return d.toLocaleString('he-IL');
   }
 
   function escapeHtml(value) {
@@ -3376,6 +3309,28 @@
       .replace(/</g, '&lt;')
       .replace(/>/g, '&gt;')
       .replace(/"/g, '&quot;');
+  }
+
+  // tests/run.js loads this script in a vm and reads the internals through this hook.
+  if (typeof window.__trackerTestHooks === 'function') {
+    window.__trackerTestHooks({
+      createState: createState,
+      startSession: startSession,
+      fillEmptyStations: fillEmptyStations_,
+      formatDuration: formatDuration,
+      getState: function () { return state; },
+      getModal: function () { return modalContext; },
+      stampSac: stampSac,
+      stampBlood: stampBlood,
+      markMissing: markMissing,
+      saveAndNext: saveAndNext,
+      saveModal: saveModal,
+      closeModal: closeModal,
+      onToastAction: onToastAction,
+      onSync: onSync,
+      stationCardHtml: stationCardHtml,
+      renderQueue: renderQueue
+    });
   }
 
   init();
