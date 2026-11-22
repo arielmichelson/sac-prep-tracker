@@ -4,6 +4,7 @@
   <meta charset="UTF-8">
   <meta name="referrer" content="no-referrer">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="icon" href="data:,">
   <title>מעקב הקרבה</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -950,7 +951,8 @@
     : '';
   var ICE_MS = 30 * 60 * 1000;
   var ORANGE_MS = 5 * 60 * 1000;
-  var STATION_MIN = 2;
+  var STATION_MIN = 1;
+  var STATION_DEFAULT = 2;
   var STATION_MAX = 4;
   var NOTES_DEBOUNCE_MS = 400;
   var PATHOLOGY_TAGS = ['Tumor', 'Enlarged', 'Pale', 'Cystic'];
@@ -971,7 +973,11 @@
   var syncing = false;
   var refreshing = false;
   var completionSyncFired = false;
-  var UNDO_MS = 5000;
+  var UNDO_MS = 8000;
+  // After "חסר / מת" or "שמור והבא" the next mouse slides into the same spot; a second tap
+  // from the same gesture must not hit its buttons.
+  var ARCHIVE_TAP_GUARD_MS = 700;
+  var archiveGuardUntil = 0;
   var toastTimer = null;
   var toastCallback = null;
   var focusBeforeModal = null;
@@ -1425,7 +1431,7 @@
         showSavedResume();
       }
       pendingSource = source;
-      setupCount = STATION_MIN;
+      setupCount = STATION_DEFAULT;
       setupStudents = [];
       renderStationSetup();
     }).catch(function (error) {
@@ -1531,7 +1537,7 @@
   }
 
   function mergeMiceIntoState(baseState, source) {
-    var stationCount = baseState.stationCount || STATION_MIN;
+    var stationCount = baseState.stationCount || STATION_DEFAULT;
     var students = baseState.stationStudents || [];
     var fresh = createState(source, stationCount, students);
     var oldByKey = {};
@@ -1683,7 +1689,7 @@
   }
 
   function createState(source, stationCount, stationStudents) {
-    stationCount = stationCount || STATION_MIN;
+    stationCount = stationCount || STATION_DEFAULT;
     stationStudents = stationStudents || [];
     var miceById = {};
     var queueOrder = [];
@@ -1758,7 +1764,7 @@
     if (!nextState.exportUrl) nextState.exportUrl = '';
     if (!nextState.exportFileName) nextState.exportFileName = '';
     if (typeof nextState.lastSyncOk === 'undefined') nextState.lastSyncOk = null;
-    var count = Number(nextState.stationCount) || (nextState.stationSlots || []).length || STATION_MIN;
+    var count = Number(nextState.stationCount) || (nextState.stationSlots || []).length || STATION_DEFAULT;
     if (count < STATION_MIN) count = STATION_MIN;
     if (count > STATION_MAX) count = STATION_MAX;
     nextState.stationCount = count;
@@ -1814,7 +1820,7 @@
   }
 
   function stationCount() {
-    return state && state.stationCount ? state.stationCount : STATION_MIN;
+    return state && state.stationCount ? state.stationCount : STATION_DEFAULT;
   }
 
   function startSession(nextState) {
@@ -1903,13 +1909,24 @@
     renderStations();
     renderQueue();
     renderComplete();
-    if (sessionComplete() && !completionSyncFired) {
-      if (!state.completedAtMs) state.completedAtMs = Date.now();
-      completionSyncFired = true;
+    maybeCompletionSync_();
+  }
+
+  /**
+   * Exports once when the last mouse is archived. While its Undo is still offered the export
+   * waits: an undone "missing" must never reach the sheet. The toast's expiry calls this again.
+   */
+  function maybeCompletionSync_() {
+    if (!state || !sessionComplete() || completionSyncFired) return;
+    if (!state.completedAtMs) state.completedAtMs = Date.now();
+    if (toastCallback) {
       persist();
-      renderComplete();
-      onSync({ auto: true });
+      return;
     }
+    completionSyncFired = true;
+    persist();
+    renderComplete();
+    onSync({ auto: true });
   }
 
   function remainingMs(timer) {
@@ -2258,6 +2275,7 @@
     if (btn.disabled) return;
     var action = btn.getAttribute('data-action');
     var mouseId = btn.getAttribute('data-mouse-id');
+    if (Date.now() < archiveGuardUntil && btn.closest('.station-card')) return;
     if (action === 'queue-select') selectFromQueue(mouseId);
     else if (action === 'ice-dismiss') dismissIce(mouseId);
     else if (action === 'sac') stampSac(mouseId);
@@ -2640,18 +2658,20 @@
       bloodTime: mouse.bloodTime || ''
     };
     if (status === 'done' && hasBloodColumn() && !mouse.bloodTime) mouse.bloodTime = 'N/A';
-    archiveMouse(mouse, status);
     var slot = slotOfMouse(mouse.id);
+    archiveMouse(mouse, status);
+    archiveGuardUntil = Date.now() + ARCHIVE_TAP_GUARD_MS;
     var pulledId = null;
     if (slot >= 0) {
       pullNextInto(slot);
       pulledId = state.stationSlots[slot] ? String(state.stationSlots[slot]) : null;
     }
     persist();
-    renderAll();
     var mouseId = String(mouse.id);
     var text = 'עכבר ' + iso('#' + mouse.mouseNo) + (status === 'missing' ? ' סומן חסר / מת' : ' נשמר');
+    // Toast first: while its Undo is offered, renderAll() holds back the completion export.
     showToast(text, 'ביטול', function () { undoArchive_(mouseId, slot, pulledId, before); });
+    renderAll();
   }
 
   /**
@@ -2703,7 +2723,12 @@
     el.toastAction.textContent = actionLabel || '';
     el.toastAction.classList.toggle('hidden', !onAction);
     el.toast.classList.remove('hidden');
-    toastTimer = setTimeout(clearToast_, UNDO_MS);
+    toastTimer = setTimeout(expireToast_, UNDO_MS);
+  }
+
+  function expireToast_() {
+    clearToast_();
+    maybeCompletionSync_();
   }
 
   function clearToast_() {
@@ -2717,6 +2742,7 @@
     var callback = toastCallback;
     clearToast_();
     if (callback) callback();
+    maybeCompletionSync_();
   }
 
   /** In-page confirm. window.confirm is unreliable inside the Google Sites iframe. */
@@ -3317,6 +3343,12 @@
       createState: createState,
       startSession: startSession,
       fillEmptyStations: fillEmptyStations_,
+      onAppClick: onAppClick,
+      onWeightInput: onWeightInput,
+      buildPayload: buildPayload,
+      expireToast: expireToast_,
+      completionSyncFired: function () { return completionSyncFired; },
+      undoMs: UNDO_MS,
       formatDuration: formatDuration,
       getState: function () { return state; },
       getModal: function () { return modalContext; },
