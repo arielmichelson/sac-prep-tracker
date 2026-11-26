@@ -619,6 +619,33 @@
   .weight-field .unit { font-size: 14px; color: var(--muted); }
   .weight-field.is-invalid input { border: 2px solid var(--danger); background: var(--danger-bg); }
   .weight-field.is-warn input { border: 2px solid var(--warn); background: var(--warn-bg); }
+  .weight-field { flex-wrap: wrap; }
+  .weight-hint { flex-basis: 100%; font-size: 13px; font-weight: 700; }
+  .weight-hint:empty { display: none; }
+  .weight-field.is-invalid .weight-hint { color: var(--danger); }
+  .weight-field.is-warn .weight-hint { color: var(--warn); }
+
+  /* Another tab of this browser already has this experiment open. */
+  .tab-lock {
+    position: fixed;
+    inset: 0;
+    z-index: 80;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 16px;
+    background: rgba(21, 34, 56, 0.55);
+  }
+  .tab-lock-card {
+    max-width: 480px;
+    padding: 20px;
+    background: var(--card);
+    color: var(--ink);
+    border-radius: var(--radius);
+    box-shadow: 0 8px 24px rgba(21, 34, 56, 0.3);
+  }
+  .tab-lock-card h2 { margin: 0 0 8px; font-size: 20px; }
+  .tab-lock-card p { margin: 0 0 16px; font-size: 16px; line-height: 1.5; }
 
   .anatomy {
     display: flex;
@@ -934,6 +961,14 @@
     </div>
   </div>
 
+  <div id="tabLock" class="tab-lock hidden" role="alertdialog" aria-modal="true" aria-labelledby="tabLockTitle">
+    <div class="tab-lock-card">
+      <h2 id="tabLockTitle">מעקב ההקרבה כבר פתוח בלשונית אחרת</h2>
+      <p>אפשר לעבוד על ניסוי רק בלשונית אחת, כדי שהנתונים לא יידרסו. חזרו ללשונית הפעילה בדפדפן הזה.</p>
+      <button type="button" id="btnTabTakeover" class="btn btn-ghost">העבר שליטה ללשונית זו</button>
+    </div>
+  </div>
+
   <div id="toast" class="toast hidden" role="status" aria-live="polite">
     <span id="toastText" class="toast-text"></span>
     <button type="button" id="toastAction" class="btn toast-action">ביטול</button>
@@ -952,7 +987,7 @@
   var ICE_MS = 30 * 60 * 1000;
   var ORANGE_MS = 5 * 60 * 1000;
   var STATION_MIN = 1;
-  var STATION_DEFAULT = 2;
+  var STATION_DEFAULT = 1;
   var STATION_MAX = 4;
   var NOTES_DEBOUNCE_MS = 400;
   var PATHOLOGY_TAGS = ['Tumor', 'Enlarged', 'Pale', 'Cystic'];
@@ -960,7 +995,7 @@
 
   var state = null;
   var pendingSource = null;
-  var setupCount = 2;
+  var setupCount = STATION_DEFAULT;
   var setupStudents = [];
   var sessionActive = false;
   var wantWakeLock = false;
@@ -979,8 +1014,24 @@
   var ARCHIVE_TAP_GUARD_MS = 700;
   var archiveGuardUntil = 0;
   var toastTimer = null;
+  var toastExpiresAt = 0;
   var toastCallback = null;
   var focusBeforeModal = null;
+
+  // One tab per experiment in this browser. The stations share one computer, and two tabs
+  // would overwrite each other's copy in localStorage. BroadcastChannel answers right away;
+  // the localStorage heartbeat covers browsers without it.
+  var TAB_LOCK_KEY = pipeline.spreadsheetId ? ('sac_tracker_tab_' + pipeline.spreadsheetId) : '';
+  var TAB_TAKEOVER_KEY = 'sac_tracker_takeover';
+  var TAB_HEARTBEAT_MS = 1000;
+  var TAB_STALE_MS = 3500;
+  var TAB_PROBE_MS = 400;
+  var tabId = 't' + Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
+  var tabOwner = false;
+  var tabChannel = null;
+  var tabHeartbeatTimer = null;
+  var tabProbeAnswered = null;
+  var tabOnReady = null;
 
   var el = {
     setup: document.getElementById('setup'),
@@ -1022,7 +1073,9 @@
     modalSave: document.getElementById('modalSave'),
     toast: document.getElementById('toast'),
     toastText: document.getElementById('toastText'),
-    toastAction: document.getElementById('toastAction')
+    toastAction: document.getElementById('toastAction'),
+    tabLock: document.getElementById('tabLock'),
+    btnTabTakeover: document.getElementById('btnTabTakeover')
   };
 
   function init() {
@@ -1035,13 +1088,181 @@
       showMissingContext();
       return;
     }
-    gasRun('ping').catch(function () {}).then(function () {
-      showSavedResume();
-      pickFile(pipeline.spreadsheetId);
+    acquireTab_(function () {
+      // The unfinished-session box waits for the sheet: a bad link shows only the link error.
+      gasRun('ping').catch(function () {}).then(function () {
+        pickFile(pipeline.spreadsheetId);
+      });
     });
   }
 
+  function tabMayWrite_() {
+    return !TAB_LOCK_KEY || tabOwner;
+  }
+
+  function tabLockRead_() {
+    try {
+      return JSON.parse(localStorage.getItem(TAB_LOCK_KEY) || 'null');
+    } catch (error) {
+      return null;
+    }
+  }
+
+  function tabLockWrite_() {
+    try {
+      localStorage.setItem(TAB_LOCK_KEY, JSON.stringify({ tabId: tabId, at: Date.now() }));
+    } catch (error) {
+      // Without storage the lock cannot be shared; this tab keeps working.
+    }
+  }
+
+  function tabHeldElsewhere_() {
+    var lock = tabLockRead_();
+    return !!(lock && lock.tabId && lock.tabId !== tabId && Date.now() - Number(lock.at || 0) < TAB_STALE_MS);
+  }
+
+  function tabPost_(message) {
+    if (!tabChannel) return;
+    try {
+      tabChannel.postMessage(message);
+    } catch (error) {
+      // A closed channel only loses the fast path; the heartbeat still works.
+    }
+  }
+
+  function openTabChannel_() {
+    if (tabChannel || typeof BroadcastChannel !== 'function') return;
+    try {
+      tabChannel = new BroadcastChannel(TAB_LOCK_KEY);
+    } catch (error) {
+      tabChannel = null;
+      return;
+    }
+    tabChannel.onmessage = function (event) {
+      var msg = (event && event.data) || {};
+      if (!msg.tabId || msg.tabId === tabId) return;
+      if (msg.type === 'probe' && tabOwner) tabPost_({ type: 'held', tabId: tabId, to: msg.tabId });
+      else if (msg.type === 'held' && msg.to === tabId && tabProbeAnswered) tabProbeAnswered();
+      else if (msg.type === 'takeover' && tabOwner) loseTab_();
+    };
+  }
+
+  function takenOverByReload_() {
+    try {
+      if (sessionStorage.getItem(TAB_TAKEOVER_KEY) !== TAB_LOCK_KEY) return false;
+      sessionStorage.removeItem(TAB_TAKEOVER_KEY);
+      return true;
+    } catch (error) {
+      return false;
+    }
+  }
+
+  /** Runs onReady once this tab may load and edit the experiment. */
+  function acquireTab_(onReady) {
+    if (!TAB_LOCK_KEY) {
+      onReady();
+      return;
+    }
+    openTabChannel_();
+    if (takenOverByReload_()) {
+      takeTab_();
+      onReady();
+      return;
+    }
+    if (!tabChannel) {
+      if (tabHeldElsewhere_()) showTabBlocked_(onReady);
+      else {
+        takeTab_();
+        onReady();
+      }
+      return;
+    }
+    var answered = false;
+    tabProbeAnswered = function () { answered = true; };
+    tabPost_({ type: 'probe', tabId: tabId });
+    setTimeout(function () {
+      tabProbeAnswered = null;
+      if (answered) showTabBlocked_(onReady);
+      else {
+        takeTab_();
+        onReady();
+      }
+    }, TAB_PROBE_MS);
+  }
+
+  function takeTab_() {
+    tabOwner = true;
+    tabLockWrite_();
+    if (!tabHeartbeatTimer) tabHeartbeatTimer = setInterval(tabHeartbeat_, TAB_HEARTBEAT_MS);
+    if (el.tabLock) el.tabLock.classList.add('hidden');
+  }
+
+  /** Each second: refresh the lock, and stop editing if another tab has taken it. */
+  function tabHeartbeat_() {
+    if (!tabOwner) return;
+    var lock = tabLockRead_();
+    if (lock && lock.tabId && lock.tabId !== tabId) {
+      loseTab_();
+      return;
+    }
+    tabLockWrite_();
+  }
+
+  function loseTab_() {
+    tabOwner = false;
+    if (tabHeartbeatTimer) clearInterval(tabHeartbeatTimer);
+    tabHeartbeatTimer = null;
+    stopTicks();
+    clearToast_();
+    if (modalContext) closeModal();
+    showTabBlocked_(null);
+  }
+
+  /** onReady is set while this tab has not loaded yet; null when it lost control mid-session. */
+  function showTabBlocked_(onReady) {
+    tabOnReady = onReady;
+    if (el.tabLock) el.tabLock.classList.remove('hidden');
+    if (el.btnTabTakeover && el.btnTabTakeover.focus) el.btnTabTakeover.focus();
+  }
+
+  /** "העבר שליטה ללשונית זו": the other tab stops editing and this one continues. */
+  function takeOverTab_() {
+    tabPost_({ type: 'takeover', tabId: tabId });
+    var ready = tabOnReady;
+    tabOnReady = null;
+    if (ready) {
+      takeTab_();
+      ready();
+      return;
+    }
+    // This tab's copy may be behind the other tab's saved work, so start again from storage.
+    tabLockWrite_();
+    try {
+      sessionStorage.setItem(TAB_TAKEOVER_KEY, TAB_LOCK_KEY);
+    } catch (error) {
+      takeTab_();
+    }
+    location.reload();
+  }
+
+  function releaseTab_() {
+    if (!tabOwner || !TAB_LOCK_KEY) return;
+    var lock = tabLockRead_();
+    try {
+      if (lock && lock.tabId === tabId) localStorage.removeItem(TAB_LOCK_KEY);
+    } catch (error) {
+      // Stale locks expire after TAB_STALE_MS anyway.
+    }
+  }
+
   function bindChrome() {
+    if (el.btnTabTakeover) el.btnTabTakeover.addEventListener('click', takeOverTab_);
+    if (window.addEventListener) {
+      window.addEventListener('pagehide', releaseTab_);
+      window.addEventListener('storage', function (event) {
+        if (event && event.key === TAB_LOCK_KEY && tabOwner) tabHeartbeat_();
+      });
+    }
     el.btnSync.addEventListener('click', function () { onSync(); });
     if (el.btnRefreshSheet) el.btnRefreshSheet.addEventListener('click', refreshFromSheet);
     if (el.btnRefreshSetup) el.btnRefreshSetup.addEventListener('click', refreshFromSheet);
@@ -1313,7 +1534,7 @@
    * @return {boolean} true when the write succeeded
    */
   function writeStorage_(key, value) {
-    if (!key) return false;
+    if (!key || !tabMayWrite_()) return false;
     try {
       localStorage.setItem(key, value);
       return true;
@@ -1324,7 +1545,7 @@
   }
 
   function removeStorage_(key) {
-    if (!key) return;
+    if (!key || !tabMayWrite_()) return;
     try {
       localStorage.removeItem(key);
     } catch (error) {
@@ -1343,6 +1564,16 @@
     syncStationIndexes_();
     state.updatedAt = Date.now();
     writeStorage_(STORAGE_KEY, JSON.stringify(state));
+  }
+
+  function isLinkError_(error) {
+    return /הקישור למעקב ההקרבה לא תקין|Unauthorized/.test(String((error && error.message) || error || ''));
+  }
+
+  function hideSavedResume_() {
+    if (!el.resumeBox) return;
+    el.resumeBox.classList.add('hidden');
+    el.resumeBox.innerHTML = '';
   }
 
   function showSavedResume() {
@@ -1428,14 +1659,18 @@
       if (saved && saved.miceById) {
         var merged = hydrateState(mergeMiceIntoState(saved, source));
         writeStorage_(STORAGE_KEY, JSON.stringify(merged));
-        showSavedResume();
       }
+      showSavedResume();
       pendingSource = source;
       setupCount = STATION_DEFAULT;
       setupStudents = [];
       renderStationSetup();
     }).catch(function (error) {
       el.fileStatus.textContent = error && error.message ? error.message : 'טעינת הגיליון נכשלה.';
+      // A bad or tampered link shows only its own error. Other failures (offline) still offer
+      // the unfinished session, so work can go on without the network.
+      if (isLinkError_(error)) hideSavedResume_();
+      else showSavedResume();
     });
   }
 
@@ -1505,10 +1740,14 @@
       if (organs[name] && (organs[name].missing || organs[name].pfa)) return true;
     }
     var weights = mouse.weights || {};
+    var typed = mouse.weightText || {};
     var key;
     for (key in weights) {
       if (!Object.prototype.hasOwnProperty.call(weights, key)) continue;
       if (String(weights[key] || '').trim()) return true;
+    }
+    for (key in typed) {
+      if (Object.prototype.hasOwnProperty.call(typed, key) && String(typed[key] || '').trim()) return true;
     }
     return false;
   }
@@ -1522,6 +1761,7 @@
       if (String(prevWeights[key] || '').trim()) weights[key] = prevWeights[key];
     }
     target.weights = weights;
+    target.weightText = prev.weightText || {};
     target.status = prev.status || target.status;
     target.sacTime = prev.sacTime || '';
     target.bloodTime = prev.bloodTime || '';
@@ -1764,6 +2004,8 @@
     if (!nextState.exportUrl) nextState.exportUrl = '';
     if (!nextState.exportFileName) nextState.exportFileName = '';
     if (typeof nextState.lastSyncOk === 'undefined') nextState.lastSyncOk = null;
+    // Sessions saved by older versions may lack the list; stampBlood would fail on it.
+    if (!Array.isArray(nextState.iceTimers)) nextState.iceTimers = [];
     var count = Number(nextState.stationCount) || (nextState.stationSlots || []).length || STATION_DEFAULT;
     if (count < STATION_MIN) count = STATION_MIN;
     if (count > STATION_MAX) count = STATION_MAX;
@@ -1807,6 +2049,8 @@
     fields.forEach(function (field) {
       if (mouse.weights[field.key] == null) mouse.weights[field.key] = '';
     });
+    // What was typed in each weight box, valid or not. weights holds only the clean number.
+    if (!mouse.weightText || typeof mouse.weightText !== 'object') mouse.weightText = {};
     if (mouse.generalNotes == null) mouse.generalNotes = '';
     if (!mouse.cells) mouse.cells = {};
     if (!Array.isArray(mouse.internalSwaps)) mouse.internalSwaps = [];
@@ -2171,7 +2415,7 @@
     var fields = (state.source && state.source.weightFields) || [];
     if (!fields.length) return '';
     return '<div class="weight-row">' + fields.map(function (field) {
-      var raw = mouse.weights && mouse.weights[field.key] != null ? String(mouse.weights[field.key]) : '';
+      var raw = weightShown_(mouse, field.key);
       var draft = weightDraft(raw);
       var cls = 'weight-field';
       if (draft.invalid) cls += ' is-invalid';
@@ -2179,7 +2423,8 @@
       return '<label class="' + cls + '"><span class="label" dir="auto">' + escapeHtml(field.label) + '</span>' +
         '<input type="text" inputmode="decimal" autocomplete="off" data-weight-key="' + escapeHtml(field.key) +
         '" data-mouse-id="' + escapeHtml(mouse.id) + '" value="' + escapeHtml(raw) + '">' +
-        '<span class="unit">' + escapeHtml(field.unit || 'g') + '</span></label>';
+        '<span class="unit">' + escapeHtml(field.unit || 'g') + '</span>' +
+        '<span class="weight-hint" aria-live="polite">' + escapeHtml(weightHint_(field, draft)) + '</span></label>';
     }).join('') + '</div>';
   }
 
@@ -2587,10 +2832,16 @@
       return;
     }
     mouse.bloodTime = stampNow();
+    if (!Array.isArray(state.iceTimers)) state.iceTimers = [];
+    // Every blood time starts a fresh 30-minute countdown, also when it replaces an earlier one.
     var existing = state.iceTimers.filter(function (timer) {
-      return String(timer.mouseId) === String(mouseId) && !timer.dismissed;
+      return String(timer.mouseId) === String(mouseId);
     })[0];
-    if (!existing) {
+    if (existing) {
+      existing.startedAtMs = Date.now();
+      existing.dismissed = false;
+      existing.expiredAlerted = false;
+    } else {
       state.iceTimers.push({
         mouseId: String(mouseId),
         startedAtMs: Date.now(),
@@ -2633,18 +2884,35 @@
     archiveWithUndo_(mouse, 'missing');
   }
 
-  /** Save & Next without a sacrifice time leaves the sheet row blank, so it asks first. */
-  function saveAndNext(mouseId, confirmed) {
+  /**
+   * Save & Next needs a sacrifice time and valid weights. Without a time it stops and offers
+   * "עכשיו", which records the current time and saves. ("חסר / מת" needs neither.)
+   */
+  function saveAndNext(mouseId) {
     var mouse = mouseById(mouseId);
     if (!mouse || isTerminal(mouse)) return;
-    if (!mouse.sacTime && !confirmed) {
+    var badWeight = invalidWeightLabel_(mouse);
+    if (badWeight) {
       askConfirm({
-        title: 'לא נרשמה שעת הקרבה',
-        html: 'לעכבר ' + ltr('#' + mouse.mouseNo) + ' אין שעת הקרבה, והשדה בגיליון יישאר ריק. ' +
-          'אפשר לבטל, להקיש "הקרבה עכשיו", ואז לשמור.',
-        ok: 'לשמור בלי שעה',
-        danger: true,
-        onOk: function () { saveAndNext(mouseId, true); }
+        title: 'משקל לא תקין',
+        html: 'בעכבר ' + ltr('#' + mouse.mouseNo) + ' השדה ' + ltr(badWeight) +
+          ' לא מכיל מספר תקין. מתקנים (למשל ' + ltr('24.5') + ') או מוחקים את השדה, ואז שומרים.',
+        ok: 'חזרה לעריכה'
+      });
+      return;
+    }
+    if (!mouse.sacTime) {
+      askConfirm({
+        title: 'חסרה שעת הקרבה',
+        html: 'אי אפשר לשמור את עכבר ' + ltr('#' + mouse.mouseNo) + ' בלי שעת הקרבה. ' +
+          'הקישו "עכשיו" כדי לרשום את השעה הנוכחית ולשמור.',
+        ok: 'עכשיו',
+        onOk: function () {
+          var current = mouseById(mouseId);
+          if (!current || isTerminal(current)) return;
+          current.sacTime = stampNow();
+          saveAndNext(mouseId);
+        }
       });
       return;
     }
@@ -2723,7 +2991,16 @@
     el.toastAction.textContent = actionLabel || '';
     el.toastAction.classList.toggle('hidden', !onAction);
     el.toast.classList.remove('hidden');
+    toastExpiresAt = Date.now() + UNDO_MS;
     toastTimer = setTimeout(expireToast_, UNDO_MS);
+  }
+
+  /**
+   * The toast follows the clock, not only its timer: a timer can fire late (background tab,
+   * screen lock), and Undo must never be offered after UNDO_MS.
+   */
+  function expireToastIfDue_() {
+    if (toastExpiresAt && Date.now() >= toastExpiresAt) expireToast_();
   }
 
   function expireToast_() {
@@ -2735,10 +3012,15 @@
     if (toastTimer) clearTimeout(toastTimer);
     toastTimer = null;
     toastCallback = null;
+    toastExpiresAt = 0;
     if (el.toast) el.toast.classList.add('hidden');
   }
 
   function onToastAction() {
+    if (toastExpiresAt && Date.now() >= toastExpiresAt) {
+      expireToast_();
+      return;
+    }
     var callback = toastCallback;
     clearToast_();
     if (callback) callback();
@@ -2930,12 +3212,40 @@
     return null;
   }
 
+  /**
+   * One weight box. Accepts "24.5", "24,5", "24." (read as 24) and ".5"; anything else
+   * (letters, a minus sign, "24.55.1") is invalid. value is the clean number as text.
+   */
   function weightDraft(raw) {
-    var text = String(raw || '').trim().replace(',', '.');
+    var text = String(raw == null ? '' : raw).trim().replace(/,/g, '.');
     if (!text) return { empty: true };
-    if (/^\d+\.$/.test(text)) return { draft: true };
-    if (!/^\d+(\.\d+)?$/.test(text)) return { invalid: true };
-    return { value: text };
+    if (!/^(\d+\.?\d*|\.\d+)$/.test(text)) return { invalid: true };
+    var value = text.replace(/\.$/, '');
+    if (value.charAt(0) === '.') value = '0' + value;
+    return { value: value };
+  }
+
+  function weightShown_(mouse, key) {
+    var typed = mouse.weightText && mouse.weightText[key];
+    if (typed != null && typed !== '') return String(typed);
+    return mouse.weights && mouse.weights[key] != null ? String(mouse.weights[key]) : '';
+  }
+
+  function weightHint_(field, draft) {
+    if (draft.invalid) return 'מספר לא תקין';
+    if (draft.value && weightWarn(field, draft.value)) {
+      return 'מחוץ לטווח הרגיל (' + field.min + '–' + field.max + ' ' + (field.unit || 'g') + '). בדקו שוב';
+    }
+    return '';
+  }
+
+  /** Label of the first weight box on this mouse whose text is not a number, or ''. */
+  function invalidWeightLabel_(mouse) {
+    var fields = (state && state.source && state.source.weightFields) || [];
+    for (var i = 0; i < fields.length; i++) {
+      if (weightDraft(weightShown_(mouse, fields[i].key)).invalid) return fields[i].label || fields[i].key;
+    }
+    return '';
   }
 
   function canonicalWeight(raw) {
@@ -2945,11 +3255,10 @@
 
   function weightWarn(field, canonical) {
     if (!field || !canonical) return false;
+    if (field.min == null || field.min === '' || field.max == null || field.max === '') return false;
     var num = Number(canonical);
     if (!isFinite(num)) return false;
-    if (field.min != null && field.min !== '' && num < Number(field.min)) return true;
-    if (field.max != null && field.max !== '' && num > Number(field.max)) return true;
-    return false;
+    return num < Number(field.min) || num > Number(field.max);
   }
 
   function onWeightInput(event) {
@@ -2958,22 +3267,19 @@
     var key = input.getAttribute('data-weight-key');
     if (!mouse || !key) return;
     if (!mouse.weights) mouse.weights = {};
+    if (!mouse.weightText) mouse.weightText = {};
     var draft = weightDraft(input.value);
     var label = input.parentElement;
     var field = weightFieldByKey(key);
+    // weights always matches the box: an earlier valid prefix ("99" while typing "99.9x")
+    // must never be what reaches the sheet.
+    mouse.weightText[key] = draft.empty ? '' : String(input.value);
+    mouse.weights[key] = draft.value || '';
     label.classList.remove('is-invalid', 'is-warn');
-    if (draft.empty) {
-      mouse.weights[key] = '';
-      persist();
-      return;
-    }
-    if (draft.invalid) {
-      label.classList.add('is-invalid');
-      return;
-    }
-    if (draft.draft) return;
-    mouse.weights[key] = draft.value;
-    if (weightWarn(field, draft.value)) label.classList.add('is-warn');
+    if (draft.invalid) label.classList.add('is-invalid');
+    if (draft.value && weightWarn(field, draft.value)) label.classList.add('is-warn');
+    var hint = label.querySelector ? label.querySelector('.weight-hint') : null;
+    if (hint) hint.textContent = weightHint_(field, draft);
     persist();
   }
 
@@ -3107,7 +3413,7 @@
 
   function onSync(opts) {
     opts = opts || {};
-    if (!state || syncing) return;
+    if (!state || syncing || !tabMayWrite_()) return;
     if (!opts.auto && !opts.confirmed) {
       var leftover = (state.queueOrder || []).length + state.stationSlots.filter(Boolean).length;
       if (leftover) {
@@ -3244,6 +3550,7 @@
   }
 
   function tickIce(fromResume) {
+    expireToastIfDue_();
     if (!state) return;
     pendingBeep = false;
     var dirty = false;
@@ -3319,6 +3626,7 @@
   }
 
   function onVisibilityChange() {
+    expireToastIfDue_();
     if (document.visibilityState === 'visible' && wantWakeLock) requestWakeLock();
   }
 
@@ -3349,6 +3657,12 @@
       expireToast: expireToast_,
       completionSyncFired: function () { return completionSyncFired; },
       undoMs: UNDO_MS,
+      tickIce: tickIce,
+      showToast: showToast,
+      tabOwner: function () { return tabOwner; },
+      tabHeartbeat: tabHeartbeat_,
+      takeOverTab: takeOverTab_,
+      pickFile: pickFile,
       formatDuration: formatDuration,
       getState: function () { return state; },
       getModal: function () { return modalContext; },
