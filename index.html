@@ -2280,8 +2280,25 @@
   }
 
   function namesForChip(name) {
-    if (name === 'Brain') return ['Brain'].concat(BRAIN_PARTS);
+    if (name === 'Brain') {
+      // brainParts comes from the sheet (it includes brain regions the student added); an older
+      // server or a session saved before it existed has none, so fall back to the fixed list.
+      var parts = (state && state.source && state.source.brainParts)
+        ? state.source.brainParts.concat(['Whole brain'])
+        : BRAIN_PARTS;
+      return ['Brain'].concat(parts);
+    }
     return [name];
+  }
+
+  /** Hebrew in an organ name (a tissue the student added) needs dir="auto"; catalog names stay LTR. */
+  function organNameDir(name) {
+    return /[\u0590-\u05FF]/.test(String(name || '')) ? 'auto' : 'ltr';
+  }
+
+  /** An organ name inside Hebrew markup: an LTR island, or dir="auto" when the name is Hebrew. */
+  function organHtml(name) {
+    return '<bdi dir="' + organNameDir(name) + '">' + escapeHtml(name) + '</bdi>';
   }
 
   function readOrgan(mouse, name) {
@@ -2349,7 +2366,7 @@
       if (vis.swap) dots += '<i class="dot dot-swap" aria-hidden="true"></i>';
       if (dots) anyDot = true;
       return '<button type="button" class="' + cls + '" aria-pressed="' + (vis.selected ? 'true' : 'false') +
-        '" data-chip="' + escapeHtml(name) + '" data-mouse-id="' + id + '"><span class="chip-name" dir="ltr">' +
+        '" data-chip="' + escapeHtml(name) + '" data-mouse-id="' + id + '"><span class="chip-name" dir="' + organNameDir(name) + '">' +
         escapeHtml(name) + '</span>' + (dots ? '<span class="dots">' + dots + '</span>' : '') + '</button>';
     }).join('');
     var legend = anyDot
@@ -3080,7 +3097,7 @@
       return '<option value="' + escapeHtml(item.id) + '">' + escapeHtml(iso('#' + item.mouseNo +
         (item.tag ? ' ' + item.tag : ''))) + '</option>';
     }).join('');
-    var body = '<p class="field">רקמות: ' + selected.map(ltr).join(', ') + '</p>' +
+    var body = '<p class="field">רקמות: ' + selected.map(organHtml).join(', ') + '</p>' +
       '<label class="field">העכבר השני<select id="otherMouse">' + mouseOpts + '</select></label>';
     openModal('החלפה בין עכברים — ' + iso('#' + mouse.mouseNo), body, {
       type: 'cross',
@@ -3097,7 +3114,7 @@
     var tags = PATHOLOGY_TAGS.map(function (tag) {
       return '<button type="button" class="tag-btn" aria-pressed="false" data-tag="' + escapeHtml(tag) + '">' + escapeHtml(tag) + '</button>';
     }).join('');
-    var body = '<p class="field">איברים: ' + selected.map(ltr).join(', ') + '</p>' +
+    var body = '<p class="field">איברים: ' + selected.map(organHtml).join(', ') + '</p>' +
       '<div class="tag-row" dir="ltr">' + tags + '</div>' +
       '<label class="field">תיאור<input type="text" id="pathText" autocomplete="off" dir="auto"></label>' +
       '<label class="check"><input type="checkbox" id="pathPfa"> נשלח ל-PFA</label>';
@@ -3110,7 +3127,8 @@
 
   function organSelectHtml(organs, id) {
     var opts = organs.map(function (name) {
-      return '<option value="' + escapeHtml(name) + '">' + escapeHtml(name) + '</option>';
+      return '<option value="' + escapeHtml(name) + '"' + (organNameDir(name) === 'auto' ? ' dir="auto"' : '') + '>' +
+        escapeHtml(name) + '</option>';
     }).join('');
     return '<label class="field">' + (id === 'organB' ? 'איבר ב׳' : (id === 'organA' ? 'איבר א׳' : 'איבר')) +
       '<select id="' + id + '" dir="ltr">' + opts + '</select></label>';
@@ -3675,7 +3693,8 @@
       onToastAction: onToastAction,
       onSync: onSync,
       stationCardHtml: stationCardHtml,
-      renderQueue: renderQueue
+      renderQueue: renderQueue,
+      namesForChip: namesForChip
     });
   }
 
