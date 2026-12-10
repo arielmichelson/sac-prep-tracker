@@ -463,6 +463,29 @@
     border: 2px dashed var(--brand);
   }
 
+  /* ---------- Brain stations (optional) ---------- */
+
+  .split-mode { display: flex; flex-direction: column; gap: 2px; }
+  .split-mode .hint { margin: 0; color: var(--muted); font-size: 14px; }
+  .station-split { display: flex; flex-direction: column; gap: 8px; }
+  .split-group { display: flex; flex-direction: column; gap: 6px; }
+  .setup-sub { font-size: 15px; font-weight: 700; color: var(--brand); }
+  .station-split .hint { margin: 0; color: var(--muted); font-size: 14px; }
+  .count-btn:disabled { opacity: 0.4; cursor: not-allowed; }
+  .stations.stations-split { display: flex; flex-direction: column; gap: 14px; }
+  .station-group { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+  .station-group-title { margin: 0; font-size: 15px; font-weight: 800; color: var(--brand); }
+  .station-group-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; align-content: start; }
+  .brain-empty { flex-direction: column; gap: 10px; }
+  .btn-take-head { min-height: var(--tap); }
+  .brain-times { margin: 0; }
+  .brain-queue { display: flex; flex-direction: column; min-height: 0; border-top: 1px solid var(--line); }
+  .brain-queue-list { max-height: 40vh; overflow: auto; }
+  body.is-mouse-drag .brain-queue-list.is-drop-over { outline-color: var(--sac); background: var(--sac-bg); }
+  @media (min-width: 700px) {
+    .station-group-grid { grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); }
+  }
+
   /* ---------- Stations ---------- */
 
   .station-slot { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
@@ -880,8 +903,10 @@
       <div id="fileList" class="file-list"></div>
       <div id="stationSetup" class="station-setup hidden">
         <p id="stationSetupFile" class="lede"></p>
+        <div id="stationModeBox" class="split-mode hidden"></div>
         <div class="setup-label">כמה תחנות עובדות במקביל?</div>
         <div id="stationCountBtns" class="count-row" role="group" aria-label="מספר תחנות"></div>
+        <div id="stationSplit" class="station-split hidden"></div>
         <div class="setup-label">מי עובד/ת בכל תחנה?</div>
         <div id="stationAssign" class="assign-list"></div>
         <div class="row">
@@ -919,6 +944,10 @@
       <section class="col queue-col" aria-labelledby="queueHeading">
         <h2 id="queueHeading">הבאים בתור</h2>
         <div id="queueList" class="queue-list" data-drop-queue="1"></div>
+        <div id="brainQueueWrap" class="brain-queue hidden">
+          <h2 id="brainQueueHeading">תור מוח (ראשים)</h2>
+          <div id="brainQueueList" class="queue-list brain-queue-list" data-drop-brain-queue="1"></div>
+        </div>
       </section>
     </main>
 
@@ -989,6 +1018,10 @@
   var STATION_MIN = 1;
   var STATION_DEFAULT = 1;
   var STATION_MAX = 4;
+  // Brain stations (optional): body stations first, brain stations last, at most 5 in total.
+  var STATION_MAX_TOTAL = 5;
+  var SPLIT_DEFAULT_BODY = 3;
+  var SPLIT_DEFAULT_BRAIN = 1;
   var NOTES_DEBOUNCE_MS = 400;
   var PATHOLOGY_TAGS = ['Tumor', 'Enlarged', 'Pale', 'Cystic'];
   var BRAIN_PARTS = ['Hypothalamus', 'Hippocampus', 'Cerebellum', 'Rest brain', 'Whole brain'];
@@ -997,6 +1030,11 @@
   var pendingSource = null;
   var setupCount = STATION_DEFAULT;
   var setupStudents = [];
+  var setupBrainMode = false;
+  var setupBody = SPLIT_DEFAULT_BODY;
+  var setupBrain = SPLIT_DEFAULT_BRAIN;
+  var setupBodyNames = [];
+  var setupBrainNames = [];
   var sessionActive = false;
   var wantWakeLock = false;
   var wakeLockSentinel = null;
@@ -1042,6 +1080,8 @@
     stationSetup: document.getElementById('stationSetup'),
     stationSetupFile: document.getElementById('stationSetupFile'),
     stationCountBtns: document.getElementById('stationCountBtns'),
+    stationModeBox: document.getElementById('stationModeBox'),
+    stationSplit: document.getElementById('stationSplit'),
     stationAssign: document.getElementById('stationAssign'),
     btnStartStations: document.getElementById('btnStartStations'),
     btnSetupBack: document.getElementById('btnSetupBack'),
@@ -1055,6 +1095,8 @@
     iceList: document.getElementById('iceList'),
     stations: document.getElementById('stations'),
     queueList: document.getElementById('queueList'),
+    brainQueueWrap: document.getElementById('brainQueueWrap'),
+    brainQueueList: document.getElementById('brainQueueList'),
     syncStatus: document.getElementById('syncStatus'),
     btnSync: document.getElementById('btnSync'),
     btnDownloadJson: document.getElementById('btnDownloadJson'),
@@ -1664,6 +1706,7 @@
       pendingSource = source;
       setupCount = STATION_DEFAULT;
       setupStudents = [];
+      resetSplitSetup_();
       renderStationSetup();
     }).catch(function (error) {
       el.fileStatus.textContent = error && error.message ? error.message : 'טעינת הגיליון נכשלה.';
@@ -1774,12 +1817,15 @@
     target.notes = prev.notes || '';
     target.student = prev.student || '';
     target.stationIndex = prev.stationIndex == null || prev.stationIndex === '' ? null : Number(prev.stationIndex);
+    // Brain stations: where the head is and who handles it. Absent in sessions without them.
+    if (prev.stage) target.stage = prev.stage;
+    if (prev.brainStudent) target.brainStudent = prev.brainStudent;
   }
 
   function mergeMiceIntoState(baseState, source) {
     var stationCount = baseState.stationCount || STATION_DEFAULT;
     var students = baseState.stationStudents || [];
-    var fresh = createState(source, stationCount, students);
+    var fresh = createState(source, stationCount, students, baseState.stationRoles);
     var oldByKey = {};
     Object.keys(baseState.miceById || {}).forEach(function (id) {
       var mouse = baseState.miceById[id];
@@ -1816,8 +1862,11 @@
     Object.keys(fresh.miceById).forEach(function (id) {
       var mouse = fresh.miceById[id];
       if (!mouse || mouse.status !== 'active' || inStation[String(id)]) return;
+      // A head waiting for (or at) a brain station is not a queued body mouse.
+      if (fresh.stationRoles && stageOf_(mouse) !== 'body') return;
       var idx = mouse.stationIndex == null || mouse.stationIndex === '' ? -1 : Number(mouse.stationIndex);
-      if (idx >= 0 && idx < fresh.stationCount && !fresh.stationSlots[idx]) {
+      var roleFits = !fresh.stationRoles || fresh.stationRoles[idx] !== 'brain';
+      if (idx >= 0 && idx < fresh.stationCount && !fresh.stationSlots[idx] && roleFits) {
         fresh.stationSlots[idx] = String(id);
         inStation[String(id)] = true;
         mouse.stationIndex = idx;
@@ -1838,6 +1887,12 @@
       order.push(id);
     });
     fresh.queueOrder = order;
+    if (fresh.stationRoles) {
+      fresh.brainQueue = (baseState.brainQueue || []).filter(function (id) {
+        var mouse = fresh.miceById[String(id)];
+        return !!mouse && !inStation[String(id)] && !isTerminal(mouse) && stageOf_(mouse) !== 'body';
+      }).map(String);
+    }
     fresh.iceTimers = baseState.iceTimers || [];
     fresh.exported = !!baseState.exported;
     fresh.startedAtMs = baseState.startedAtMs || Date.now();
@@ -1864,6 +1919,16 @@
     el.fileStatus.classList.add('hidden');
     el.stationSetup.classList.remove('hidden');
     el.stationSetupFile.textContent = pendingSource.fileName || 'גיליון תכנון';
+    renderSplitToggle_();
+    if (setupBrainMode) {
+      renderSplitSetup_();
+      return;
+    }
+    if (el.stationCountBtns) el.stationCountBtns.classList.remove('hidden');
+    if (el.stationSplit) {
+      el.stationSplit.classList.add('hidden');
+      el.stationSplit.innerHTML = '';
+    }
     var counts = '';
     for (var n = STATION_MIN; n <= STATION_MAX; n++) {
       counts += '<button type="button" class="count-btn' + (n === setupCount ? ' is-on' : '') +
@@ -1897,6 +1962,10 @@
 
   function refreshStartButton() {
     if (!el.btnStartStations) return;
+    if (setupBrainMode) {
+      el.btnStartStations.disabled = !splitSetupReady_();
+      return;
+    }
     var ready = true;
     for (var i = 0; i < setupCount; i++) {
       if (!String(setupStudents[i] || '').trim()) ready = false;
@@ -1906,6 +1975,10 @@
 
   function confirmStationSetup() {
     if (!pendingSource) return;
+    if (setupBrainMode) {
+      confirmSplitSetup_();
+      return;
+    }
     var names = [];
     for (var i = 0; i < setupCount; i++) {
       if (!String(setupStudents[i] || '').trim()) return;
@@ -1918,17 +1991,365 @@
     fillEmptyStations_();
   }
 
+  // ---------- Brain stations: setup ----------
+
+  /** The experiment has a brain part (a catalog or added brain tissue makes the Brain chip). */
+  function sourceHasBrain_(source) {
+    return ((source && source.chips) || []).indexOf('Brain') >= 0;
+  }
+
+  function resetSplitSetup_() {
+    setupBrainMode = false;
+    setupBody = SPLIT_DEFAULT_BODY;
+    setupBrain = SPLIT_DEFAULT_BRAIN;
+    setupBodyNames = [];
+    setupBrainNames = [];
+  }
+
+  /** At least one body and one brain station, each group 1 to 4, at most 5 in total. */
+  function splitCountsValid_(body, brain) {
+    return body >= STATION_MIN && brain >= STATION_MIN && body <= STATION_MAX && brain <= STATION_MAX &&
+      body + brain <= STATION_MAX_TOTAL;
+  }
+
+  function splitSetupReady_() {
+    if (!splitCountsValid_(setupBody, setupBrain)) return false;
+    var i;
+    for (i = 0; i < setupBody; i++) if (!String(setupBodyNames[i] || '').trim()) return false;
+    for (i = 0; i < setupBrain; i++) if (!String(setupBrainNames[i] || '').trim()) return false;
+    return true;
+  }
+
+  function setSplitMode_(on) {
+    setupBrainMode = !!on && sourceHasBrain_(pendingSource);
+    renderStationSetup();
+  }
+
+  function setSplitCounts_(body, brain) {
+    if (!splitCountsValid_(body, brain)) return false;
+    setupBody = body;
+    setupBrain = brain;
+    renderStationSetup();
+    return true;
+  }
+
+  function setSplitName_(kind, index, value) {
+    var list = kind === 'brain' ? setupBrainNames : setupBodyNames;
+    list[index] = value;
+    refreshStartButton();
+  }
+
+  /** Not rendered at all when the experiment has no brain part. */
+  function renderSplitToggle_() {
+    if (!el.stationModeBox) return;
+    if (!sourceHasBrain_(pendingSource)) {
+      setupBrainMode = false;
+      el.stationModeBox.innerHTML = '';
+      el.stationModeBox.classList.add('hidden');
+      return;
+    }
+    el.stationModeBox.classList.remove('hidden');
+    el.stationModeBox.innerHTML = '<label class="check split-toggle"><input type="checkbox" id="brainModeToggle"' +
+      (setupBrainMode ? ' checked' : '') + '> תחנות נפרדות לראש ומוח</label>' +
+      '<p class="hint">תחנות גוף מסיימות את הגוף ומעבירות את הראש לתחנות מוח.</p>';
+    var box = el.stationModeBox.querySelector('#brainModeToggle');
+    if (box) box.addEventListener('change', function () { setSplitMode_(box.checked); });
+  }
+
+  function splitCountButtons_(kind) {
+    var html = '';
+    for (var n = STATION_MIN; n <= STATION_MAX; n++) {
+      var body = kind === 'body' ? n : setupBody;
+      var brain = kind === 'brain' ? n : setupBrain;
+      var on = (kind === 'body' ? setupBody : setupBrain) === n;
+      var ok = splitCountsValid_(body, brain);
+      html += '<button type="button" class="count-btn' + (on ? ' is-on' : '') + '" data-split-' + kind + '="' + n +
+        '" aria-pressed="' + (on ? 'true' : 'false') + '"' + (ok ? '' : ' disabled aria-disabled="true"') + '>' + n + '</button>';
+    }
+    return html;
+  }
+
+  function renderSplitSetup_() {
+    if (el.stationCountBtns) {
+      el.stationCountBtns.innerHTML = '';
+      el.stationCountBtns.classList.add('hidden');
+    }
+    if (el.stationSplit) {
+      el.stationSplit.classList.remove('hidden');
+      el.stationSplit.innerHTML =
+        '<div class="split-group"><div class="setup-sub">תחנות גוף</div>' +
+        '<div class="count-row" role="group" aria-label="תחנות גוף">' + splitCountButtons_('body') + '</div></div>' +
+        '<div class="split-group"><div class="setup-sub">תחנות מוח</div>' +
+        '<div class="count-row" role="group" aria-label="תחנות מוח">' + splitCountButtons_('brain') + '</div></div>' +
+        '<p class="hint">אפשר עד 5 תחנות בסך הכל.</p>';
+      el.stationSplit.querySelectorAll('[data-split-body]').forEach(function (btn) {
+        btn.addEventListener('click', function () { setSplitCounts_(Number(btn.getAttribute('data-split-body')), setupBrain); });
+      });
+      el.stationSplit.querySelectorAll('[data-split-brain]').forEach(function (btn) {
+        btn.addEventListener('click', function () { setSplitCounts_(setupBody, Number(btn.getAttribute('data-split-brain'))); });
+      });
+    }
+    ensureStudentList_(pendingSource.students || []);
+    var fields = '';
+    var i;
+    for (i = 0; i < setupBody; i++) {
+      fields += '<label class="field">תחנת גוף ' + (i + 1) +
+        '<input type="text" autocomplete="off" placeholder="שם" data-setup-body="' + i +
+        '" list="station-student-list" value="' + escapeHtml(setupBodyNames[i] || '') + '"></label>';
+    }
+    for (i = 0; i < setupBrain; i++) {
+      fields += '<label class="field">תחנת מוח ' + (i + 1) +
+        '<input type="text" autocomplete="off" placeholder="שם" data-setup-brain="' + i +
+        '" list="station-student-list" value="' + escapeHtml(setupBrainNames[i] || '') + '"></label>';
+    }
+    el.stationAssign.innerHTML = fields;
+    el.stationAssign.querySelectorAll('[data-setup-body]').forEach(function (input) {
+      input.addEventListener('input', function () { setSplitName_('body', Number(input.getAttribute('data-setup-body')), input.value); });
+    });
+    el.stationAssign.querySelectorAll('[data-setup-brain]').forEach(function (input) {
+      input.addEventListener('input', function () { setSplitName_('brain', Number(input.getAttribute('data-setup-brain')), input.value); });
+    });
+    refreshStartButton();
+  }
+
+  function confirmSplitSetup_() {
+    if (!splitSetupReady_()) return;
+    var names = [];
+    var roles = [];
+    var i;
+    for (i = 0; i < setupBody; i++) {
+      names.push(String(setupBodyNames[i]).trim());
+      roles.push('body');
+    }
+    for (i = 0; i < setupBrain; i++) {
+      names.push(String(setupBrainNames[i]).trim());
+      roles.push('brain');
+    }
+    var source = pendingSource;
+    pendingSource = null;
+    hideStationSetup();
+    startSession(createState(source, roles.length, names, roles));
+    fillEmptyStations_();
+  }
+
+  // ---------- Brain stations: state ----------
+
+  function isBrainMode_() {
+    return !!(state && Array.isArray(state.stationRoles) && state.stationRoles.indexOf('brain') >= 0);
+  }
+
+  function roleOf_(slot) {
+    return isBrainMode_() && state.stationRoles[slot] === 'brain' ? 'brain' : 'body';
+  }
+
+  /** 'body' (at or waiting for a body station), 'brainWait' (head in the brain queue) or 'brain' (at a brain station). */
+  function stageOf_(mouse) {
+    return mouse && (mouse.stage === 'brainWait' || mouse.stage === 'brain') ? mouse.stage : 'body';
+  }
+
+  function slotsWithRole_(role) {
+    var out = [];
+    for (var i = 0; i < stationCount(); i++) if (roleOf_(i) === role) out.push(i);
+    return out;
+  }
+
+  function bodySlots_() {
+    return slotsWithRole_('body');
+  }
+
+  function brainSlots_() {
+    return isBrainMode_() ? slotsWithRole_('brain') : [];
+  }
+
+  /** Body roles first, brain roles last; null (option off) unless both kinds are present. */
+  function normalizeRoles_(roles) {
+    if (!Array.isArray(roles)) return null;
+    var body = 0;
+    var brain = 0;
+    roles.forEach(function (role) {
+      if (role === 'body') body++;
+      else if (role === 'brain') brain++;
+    });
+    if (!body || !brain) return null;
+    if (body > STATION_MAX) body = STATION_MAX;
+    if (brain > STATION_MAX) brain = STATION_MAX;
+    while (body + brain > STATION_MAX_TOTAL) {
+      if (body > 1) body--;
+      else brain--;
+    }
+    var out = [];
+    while (out.length < body) out.push('body');
+    while (out.length < body + brain) out.push('brain');
+    return out;
+  }
+
+  function brainQueueHas_(mouseId) {
+    return (state.brainQueue || []).some(function (id) { return String(id) === String(mouseId); });
+  }
+
+  function takeBrainQueue_(mouseId) {
+    state.brainQueue = (state.brainQueue || []).filter(function (id) {
+      return String(id) !== String(mouseId);
+    });
+  }
+
+  /** The brain chips of this experiment: its brain parts that are in the sheet, else one Brain chip. */
+  function brainChipNames_() {
+    var source = (state && state.source) || {};
+    var tissues = source.tissues || [];
+    var parts = (source.brainParts || BRAIN_PARTS).slice();
+    if (parts.indexOf('Whole brain') < 0) parts.push('Whole brain');
+    var out = parts.filter(function (name) { return tissues.indexOf(name) >= 0; });
+    return out.length ? out : ['Brain'];
+  }
+
+  /** What a brain station records, to tell whether a head was already worked on. */
+  function brainSnapshot_(mouse) {
+    return JSON.stringify([mouse.organs || {}, mouse.pathology || [], mouse.internalSwaps || [],
+      mouse.crossSwaps || [], mouse.generalNotes || '']);
+  }
+
+  // ---------- Brain stations: flow ----------
+
+  /** Body station done: the head goes to the end of the brain queue; the next mouse takes the body slot. */
+  function handOffHead_(mouse) {
+    var mouseId = String(mouse.id);
+    var before = { selected: selectedOrgans(mouse) };
+    var slot = slotOfMouse(mouseId);
+    mouse.stage = 'brainWait';
+    mouse.status = 'active';
+    mouse.selectedOrgans = [];
+    mouse.stationIndex = null;
+    if (slot >= 0) state.stationSlots[slot] = null;
+    takeBrainQueue_(mouseId);
+    state.brainQueue.push(mouseId);
+    archiveGuardUntil = Date.now() + ARCHIVE_TAP_GUARD_MS;
+    var pulledId = null;
+    if (slot >= 0) {
+      pullNextInto(slot);
+      pulledId = state.stationSlots[slot] ? String(state.stationSlots[slot]) : null;
+    }
+    persist();
+    var snapshot = brainSnapshot_(mouse);
+    showToast('הראש של עכבר ' + iso('#' + mouse.mouseNo) + ' הועבר לתחנת מוח', 'ביטול', function () {
+      undoHandoff_(mouseId, slot, pulledId, before, snapshot);
+    });
+    renderAll();
+  }
+
+  /**
+   * Takes a handoff back. A head already seated at a brain station comes back only when nothing was
+   * recorded there; recorded data is never dropped.
+   */
+  function undoHandoff_(mouseId, slot, pulledId, before, snapshot) {
+    var mouse = mouseById(mouseId);
+    if (!state || !mouse || isTerminal(mouse) || stageOf_(mouse) === 'body') return false;
+    var brainSlot = slotOfMouse(mouseId);
+    if (brainSlot >= 0) {
+      if (brainSnapshot_(mouse) !== snapshot) {
+        showToast('הראש כבר נלקח בתחנת מוח.');
+        return false;
+      }
+      state.stationSlots[brainSlot] = null;
+    }
+    takeBrainQueue_(mouseId);
+    delete mouse.stage;
+    delete mouse.brainStudent;
+    mouse.selectedOrgans = before.selected;
+    mouse.status = 'queued';
+    placeBackInSlot_(mouse, slot, pulledId);
+    persist();
+    renderAll();
+    return true;
+  }
+
+  /** Seats a head at an empty brain station: the given one, else the oldest in the brain queue. */
+  function takeHead_(slot, mouseId) {
+    if (!isBrainMode_() || roleOf_(slot) !== 'brain' || state.stationSlots[slot]) return false;
+    var id = mouseId ? String(mouseId) : (state.brainQueue || [])[0];
+    var mouse = id ? mouseById(id) : null;
+    if (!mouse || stageOf_(mouse) !== 'brainWait' || !brainQueueHas_(id)) return false;
+    takeBrainQueue_(id);
+    state.stationSlots[slot] = String(id);
+    mouse.stage = 'brain';
+    mouse.status = 'active';
+    mouse.stationIndex = slot;
+    mouse.brainStudent = (state.stationStudents && state.stationStudents[slot]) || '';
+    persist();
+    renderAll();
+    return true;
+  }
+
+  function selectFromBrainQueue_(mouseId) {
+    var slot = firstEmptySlot('brain');
+    if (slot < 0) {
+      el.syncStatus.textContent = 'כל תחנות המוח תפוסות.';
+      return false;
+    }
+    return takeHead_(slot, mouseId);
+  }
+
+  /** "סיום מוח": the mouse is done. Brain stations do not pull the next head by themselves. */
+  function finishBrain_(mouseId) {
+    var mouse = mouseById(mouseId);
+    if (!mouse || isTerminal(mouse) || !isBrainMode_() || stageOf_(mouse) !== 'brain') return;
+    archiveWithUndo_(mouse, 'done');
+  }
+
+  function undoBrainFinish_(mouseId, slot, before) {
+    var mouse = mouseById(mouseId);
+    if (!state || !mouse || !isTerminal(mouse)) return false;
+    mouse.notes = before.notes;
+    mouse.selectedOrgans = before.selected;
+    mouse.bloodTime = before.bloodTime;
+    mouse.status = 'active';
+    state.completedAtMs = null;
+    completionSyncFired = false;
+    if (slot >= 0 && roleOf_(slot) === 'brain' && !state.stationSlots[slot]) {
+      state.stationSlots[slot] = String(mouse.id);
+      mouse.stage = 'brain';
+      mouse.stationIndex = slot;
+    } else {
+      mouse.stage = 'brainWait';
+      mouse.stationIndex = null;
+      takeBrainQueue_(mouse.id);
+      state.brainQueue.unshift(String(mouse.id));
+    }
+    persist();
+    renderAll();
+    return true;
+  }
+
+  /** Station label: "תחנה N" without brain stations, else "תחנת גוף N" / "תחנת מוח N". */
+  function stationLabel_(slot) {
+    if (!isBrainMode_()) return 'תחנה ' + (slot + 1);
+    if (roleOf_(slot) === 'brain') return 'תחנת מוח ' + (slot - bodySlots_().length + 1);
+    return 'תחנת גוף ' + (slot + 1);
+  }
+
+  /** A drop or route target that fits the mouse: body mice stay with body stations, heads with brain stations. */
+  function zoneFits_(mouseId, zone) {
+    if (!zone) return false;
+    if (!isBrainMode_()) return zone.type !== 'brainQueue';
+    var mouse = mouseById(mouseId);
+    if (!mouse) return zone.type !== 'brainQueue';
+    var head = stageOf_(mouse) !== 'body';
+    if (zone.type === 'queue') return !head;
+    if (zone.type === 'brainQueue') return head;
+    return (roleOf_(Number(zone.index)) === 'brain') === head;
+  }
+
   /** A new session starts with every station holding the next queued mouse, like "save and next". */
   function fillEmptyStations_() {
     if (!state) return;
     for (var i = 0; i < stationCount(); i++) {
-      if (!state.stationSlots[i]) pullNextInto(i);
+      if (!state.stationSlots[i] && roleOf_(i) === 'body') pullNextInto(i);
     }
     persist();
     renderAll();
   }
 
-  function createState(source, stationCount, stationStudents) {
+  function createState(source, stationCount, stationStudents, stationRoles) {
     stationCount = stationCount || STATION_DEFAULT;
     stationStudents = stationStudents || [];
     var miceById = {};
@@ -1979,7 +2400,7 @@
       slots.push(null);
       names.push(stationStudents[s] || '');
     }
-    return {
+    var created = {
       source: source,
       miceById: miceById,
       stationCount: stationCount,
@@ -1996,6 +2417,12 @@
       lastSyncOk: null,
       updatedAt: Date.now()
     };
+    var roles = normalizeRoles_(stationRoles);
+    if (roles && roles.length === stationCount) {
+      created.stationRoles = roles;
+      created.brainQueue = [];
+    }
+    return created;
   }
 
   function hydrateState(nextState) {
@@ -2008,7 +2435,20 @@
     if (!Array.isArray(nextState.iceTimers)) nextState.iceTimers = [];
     var count = Number(nextState.stationCount) || (nextState.stationSlots || []).length || STATION_DEFAULT;
     if (count < STATION_MIN) count = STATION_MIN;
-    if (count > STATION_MAX) count = STATION_MAX;
+    var roles = normalizeRoles_(nextState.stationRoles);
+    if (roles) {
+      // Brain stations: the roles decide the count (up to 5).
+      count = roles.length;
+      nextState.stationRoles = roles;
+    } else {
+      if (count > STATION_MAX) count = STATION_MAX;
+      if ('stationRoles' in nextState) delete nextState.stationRoles;
+      if ('brainQueue' in nextState) delete nextState.brainQueue;
+      Object.keys(nextState.miceById || {}).forEach(function (id) {
+        var stray = nextState.miceById[id];
+        if (stray && 'stage' in stray) delete stray.stage;
+      });
+    }
     nextState.stationCount = count;
     if (!Array.isArray(nextState.stationStudents)) nextState.stationStudents = [];
     if (!Array.isArray(nextState.stationSlots)) nextState.stationSlots = [];
@@ -2016,6 +2456,26 @@
     while (nextState.stationSlots.length < count) nextState.stationSlots.push(null);
     nextState.stationStudents = nextState.stationStudents.slice(0, count);
     nextState.stationSlots = nextState.stationSlots.slice(0, count);
+    if (roles) {
+      // Unknown or repeated ids leave the slots and the brain queue; a head stays in one place.
+      var placed = {};
+      nextState.stationSlots = nextState.stationSlots.map(function (raw) {
+        var sid = raw == null ? '' : String(raw);
+        if (!sid || !(nextState.miceById || {})[sid] || placed[sid]) return null;
+        placed[sid] = true;
+        return sid;
+      });
+      nextState.brainQueue = (Array.isArray(nextState.brainQueue) ? nextState.brainQueue : []).map(String)
+        .filter(function (qid) {
+          if (!(nextState.miceById || {})[qid] || placed[qid]) return false;
+          placed[qid] = true;
+          return true;
+        });
+      Object.keys(nextState.miceById || {}).forEach(function (id) {
+        var head = nextState.miceById[id];
+        if (head && 'stage' in head && head.stage !== 'brainWait' && head.stage !== 'brain') delete head.stage;
+      });
+    }
     var fields = (nextState.source && nextState.source.weightFields) || [];
     Object.keys(nextState.miceById || {}).forEach(function (id) {
       normalizeMouse(nextState.miceById[id], fields);
@@ -2148,10 +2608,13 @@
     }
     var done = allMice().filter(isTerminal).length;
     el.progressLabel.innerHTML = '<bdi dir="ltr"><strong>' + done + '</strong> / ' + allMice().length + '</bdi> הושלמו';
+    var waiting = isBrainMode_() ? (state.brainQueue || []).length : 0;
+    if (waiting) el.progressLabel.innerHTML += ' · <bdi dir="ltr">' + waiting + '</bdi> ממתינים למוח';
     if (el.board) el.board.classList.toggle('no-blood', !hasBloodColumn());
     renderIce();
     renderStations();
     renderQueue();
+    renderBrainQueue_();
     renderComplete();
     maybeCompletionSync_();
   }
@@ -2222,6 +2685,7 @@
   }
 
   function routeMenuHtml(mouseId, slot) {
+    if (isBrainMode_()) return routeMenuSplitHtml_(mouseId, slot);
     var html = '<select class="station-route" data-mouse-id="' + escapeHtml(mouseId) + '" aria-label="תחנה" title="תחנה">';
     html += '<option value="queue"' + (slot < 0 ? ' selected' : '') + '>בתור</option>';
     var i;
@@ -2230,6 +2694,56 @@
     }
     html += '</select>';
     return html;
+  }
+
+  /** Brain stations on: a body mouse moves between the queue and body stations, a head between the brain queue and brain stations. */
+  function routeMenuSplitHtml_(mouseId, slot) {
+    var head = stageOf_(mouseById(mouseId)) !== 'body';
+    var html = '<select class="station-route" data-mouse-id="' + escapeHtml(mouseId) + '" aria-label="תחנה" title="תחנה">';
+    html += head
+      ? '<option value="brain-queue"' + (slot < 0 ? ' selected' : '') + '>תור מוח</option>'
+      : '<option value="queue"' + (slot < 0 ? ' selected' : '') + '>בתור</option>';
+    var brainNo = 0;
+    for (var i = 0; i < stationCount(); i++) {
+      var brainRole = roleOf_(i) === 'brain';
+      if (brainRole) brainNo++;
+      if (brainRole !== head) continue;
+      html += '<option value="' + i + '"' + (slot === i ? ' selected' : '') + '>' +
+        (brainRole ? 'תחנת מוח ' + brainNo : 'תחנה ' + (i + 1)) + '</option>';
+    }
+    html += '</select>';
+    return html;
+  }
+
+  /** Heads waiting for a brain station, oldest first. Hidden without brain stations. */
+  function renderBrainQueue_() {
+    if (!el.brainQueueWrap || !el.brainQueueList) return;
+    if (!isBrainMode_()) {
+      el.brainQueueWrap.classList.add('hidden');
+      el.brainQueueList.innerHTML = '';
+      return;
+    }
+    el.brainQueueWrap.classList.remove('hidden');
+    var ids = state.brainQueue || [];
+    if (!ids.length) {
+      el.brainQueueList.innerHTML = '<div class="muted">אין ראשים בהמתנה.</div>';
+      return;
+    }
+    el.brainQueueList.innerHTML = ids.map(function (id) {
+      var mouse = mouseById(id);
+      if (!mouse) return '';
+      var meta = [];
+      if (mouse.cage) meta.push(ltr(mouse.cage));
+      if (mouse.sacTime) meta.push('<span>הוקרב ' + ltr(mouse.sacTime) + '</span>');
+      return '<article class="queue-item brain-queue-item" draggable="false" data-mouse-id="' + escapeHtml(id) + '">' +
+        dragHandleHtml() +
+        '<button type="button" class="queue-main" data-action="brain-queue-select" data-mouse-id="' +
+        escapeHtml(id) + '" aria-label="' + escapeHtml('שיבוץ הראש של עכבר ' + mouse.mouseNo + ' בתחנת מוח פנויה') + '">' +
+        '<span class="queue-no">' + ltr('#' + mouse.mouseNo) + '</span>' +
+        (mouse.tag ? '<span class="queue-tag">' + ltr(mouse.tag) + '</span>' : '') +
+        (meta.length ? '<span class="queue-meta">' + meta.join('') + '</span>' : '') +
+        '</button>' + routeMenuHtml(id, -1) + '</article>';
+    }).join('');
   }
 
   function renderQueue() {
@@ -2257,6 +2771,10 @@
   }
 
   function renderStations() {
+    if (isBrainMode_()) {
+      renderSplitStations_();
+      return;
+    }
     el.stations.className = 'stations n-' + stationCount();
     var html = '';
     for (var i = 0; i < stationCount(); i++) {
@@ -2276,6 +2794,39 @@
       html += '</div>';
     }
     el.stations.innerHTML = html;
+    bindStationInputs();
+  }
+
+  /** Brain stations on: two titled groups, body stations first. */
+  function renderSplitStations_() {
+    el.stations.className = 'stations stations-split n-' + stationCount();
+    var groups = { body: '', brain: '' };
+    var waiting = (state.brainQueue || []).length;
+    for (var i = 0; i < stationCount(); i++) {
+      var role = roleOf_(i);
+      var id = state.stationSlots[i];
+      var mouse = id ? mouseById(id) : null;
+      var hint = (mouse ? 'שחרר להחלפה עם ' : 'שחרר לשיבוץ ב') + stationLabel_(i);
+      var html = '<div class="station-slot" data-drop-slot="' + i + '" data-role="' + role + '">' + studentSelectHtml(i);
+      if (!mouse && role === 'brain') {
+        html += '<div class="station-empty brain-empty"><span class="empty-rest">תחנת מוח פנויה.</span>' +
+          '<button type="button" class="btn btn-primary btn-take-head" data-action="take-head" data-slot="' + i + '"' +
+          (waiting ? '' : ' disabled') + '>קח את הראש הבא</button>' +
+          '<span class="drop-hint">' + hint + '</span></div>';
+      } else if (!mouse) {
+        html += '<div class="station-empty"><span class="empty-rest">התחנה פנויה. הקישו על עכבר בתור כדי לשבץ אותו כאן.</span>' +
+          '<span class="drop-hint">' + hint + '</span></div>';
+      } else {
+        html += '<div class="drop-hint">' + hint + '</div>' +
+          (role === 'brain' ? brainStationCardHtml(mouse, i) : stationCardHtml(mouse, i));
+      }
+      groups[role] += html + '</div>';
+    }
+    el.stations.innerHTML =
+      '<section class="station-group" aria-label="תחנות גוף"><h3 class="station-group-title">תחנות גוף</h3>' +
+      '<div class="station-group-grid">' + groups.body + '</div></section>' +
+      '<section class="station-group" aria-label="תחנות מוח"><h3 class="station-group-title">תחנות מוח</h3>' +
+      '<div class="station-group-grid">' + groups.brain + '</div></section>';
     bindStationInputs();
   }
 
@@ -2353,7 +2904,10 @@
   function stationCardHtml(mouse, slot) {
     var id = escapeHtml(mouse.id);
     var anyDot = false;
-    var chips = ((state.source && state.source.chips) || []).map(function (name) {
+    var chipNames = (state.source && state.source.chips) || [];
+    // With brain stations the brain is handled there, not at the body station.
+    if (isBrainMode_()) chipNames = chipNames.filter(function (name) { return name !== 'Brain'; });
+    var chips = chipNames.map(function (name) {
       var vis = chipVisual(mouse, name);
       var cls = 'chip';
       if (vis.selected) cls += ' is-selected';
@@ -2424,7 +2978,66 @@
       '</section>' +
       '<label class="mouse-notes"><span class="label">הערות כלליות</span>' +
       '<textarea data-general-notes="1" data-mouse-id="' + id + '">' + escapeHtml(mouse.generalNotes || '') + '</textarea></label>' +
-      '<button type="button" class="btn btn-primary btn-next" data-action="save-next" data-mouse-id="' + id + '">שמור והבא</button>' +
+      (isBrainMode_()
+        ? '<button type="button" class="btn btn-primary btn-next" data-action="handoff" data-mouse-id="' + id + '">העבר ראש לתחנת מוח</button>'
+        : '<button type="button" class="btn btn-primary btn-next" data-action="save-next" data-mouse-id="' + id + '">שמור והבא</button>') +
+      '</article>';
+  }
+
+  /** Brain station: the head only. Times are read-only; no weights, no sac/blood stamps, no "חסר / מת". */
+  function brainStationCardHtml(mouse, slot) {
+    var id = escapeHtml(mouse.id);
+    var anyDot = false;
+    var chips = brainChipNames_().map(function (name) {
+      var vis = chipVisual(mouse, name);
+      var cls = 'chip';
+      if (vis.selected) cls += ' is-selected';
+      if (vis.missing) cls += ' is-missing';
+      if (vis.path) cls += ' is-path';
+      if (vis.swap) cls += ' is-swap';
+      var dots = '';
+      if (vis.missing) dots += '<i class="dot dot-missing" aria-hidden="true"></i>';
+      if (vis.path) dots += '<i class="dot dot-path" aria-hidden="true"></i>';
+      if (vis.swap) dots += '<i class="dot dot-swap" aria-hidden="true"></i>';
+      if (dots) anyDot = true;
+      return '<button type="button" class="' + cls + '" aria-pressed="' + (vis.selected ? 'true' : 'false') +
+        '" data-chip="' + escapeHtml(name) + '" data-mouse-id="' + id + '"><span class="chip-name" dir="' + organNameDir(name) + '">' +
+        escapeHtml(name) + '</span>' + (dots ? '<span class="dots">' + dots + '</span>' : '') + '</button>';
+    }).join('');
+    var legend = anyDot
+      ? '<div class="legend"><span><i class="dot dot-missing"></i>חסר</span>' +
+        '<span><i class="dot dot-path"></i>פתולוגיה / PFA</span><span><i class="dot dot-swap"></i>החלפה</span></div>'
+      : '';
+    var toolDis = (mouse.selectedOrgans || []).length ? '' : ' disabled';
+    var facts = factHtml('כלוב', mouse.cage) + factHtml('סימון אוזן', mouse.tag) + factHtml('PyRAT ID', mouse.pyrat);
+    if (mouse.genotype) facts += factHtml('גנוטיפ', mouse.genotype);
+    if (mouse.treatment) facts += factHtml('טיפול', mouse.treatment);
+    var times = factHtml('הוקרב בשעה', mouse.sacTime);
+    if (mouse.bloodTime && mouse.bloodTime !== 'N/A') times += factHtml('דם נלקח בשעה', mouse.bloodTime);
+    return '<article class="station-card brain-card" draggable="false" data-slot="' + slot + '" data-mouse-id="' + id + '">' +
+      '<div class="card-top">' +
+      '<div class="card-move">' + dragHandleHtml() + routeMenuHtml(mouse.id, slot) + '</div>' +
+      '</div>' +
+      '<header class="station-id">' +
+      '<div class="station-id-top"><span class="station-no">' + ltr('#' + mouse.mouseNo) + '</span>' +
+      (mouse.sex ? '<span class="station-sex" dir="ltr">' + escapeHtml(mouse.sex) + '</span>' : '') + '</div>' +
+      '<div class="station-facts">' + facts + '</div>' +
+      '</header>' +
+      '<div class="station-facts brain-times">' + times + '</div>' +
+      '<section class="anatomy" aria-label="חריגות באיברים">' +
+      '<h3>חריגות באיברים</h3>' +
+      '<p class="hint">רק כשמשהו לא תקין: מסמנים איבר אחד או יותר, ואז בוחרים פעולה. איבר שלא סומן נאסף כרגיל.</p>' +
+      '<div class="chip-grid">' + chips + '</div>' + legend +
+      '<div class="station-tools">' +
+      '<button type="button" class="btn btn-tool" data-action="mark-missing" data-mouse-id="' + id + '"' + toolDis + '>איבר חסר</button>' +
+      '<button type="button" class="btn btn-tool" data-action="swap-internal" data-mouse-id="' + id + '"' + toolDis + '>החלפה פנימית</button>' +
+      '<button type="button" class="btn btn-tool" data-action="swap-cross" data-mouse-id="' + id + '"' + toolDis + '>החלפה בין עכברים</button>' +
+      '<button type="button" class="btn btn-tool" data-action="pathology" data-mouse-id="' + id + '"' + toolDis + '>פתולוגיה / PFA</button>' +
+      '</div>' +
+      '</section>' +
+      '<label class="mouse-notes"><span class="label">הערות כלליות</span>' +
+      '<textarea data-general-notes="1" data-mouse-id="' + id + '">' + escapeHtml(mouse.generalNotes || '') + '</textarea></label>' +
+      '<button type="button" class="btn btn-primary btn-next" data-action="finish-brain" data-mouse-id="' + id + '">סיום מוח</button>' +
       '</article>';
   }
 
@@ -2467,7 +3080,7 @@
     var selected = (state.stationStudents && state.stationStudents[slot]) || '';
     var students = (state.source && state.source.students) || [];
     ensureStudentList_(students);
-    return '<label class="station-student"><span class="label">תחנה ' + (slot + 1) + '</span>' +
+    return '<label class="station-student"><span class="label">' + stationLabel_(slot) + '</span>' +
       '<input type="text" autocomplete="off" placeholder="שם" data-station-slot="' + slot +
       '" list="station-student-list" value="' + escapeHtml(selected) + '"></label>';
   }
@@ -2497,7 +3110,10 @@
     state.stationStudents[slot] = event.target.value;
     var mouseId = state.stationSlots[slot];
     var mouse = mouseId ? mouseById(mouseId) : null;
-    if (mouse && mouse.status === 'active') mouse.student = event.target.value;
+    if (mouse && mouse.status === 'active') {
+      if (roleOf_(slot) === 'brain') mouse.brainStudent = event.target.value;
+      else mouse.student = event.target.value;
+    }
     persist();
   }
 
@@ -2537,8 +3153,12 @@
     if (btn.disabled) return;
     var action = btn.getAttribute('data-action');
     var mouseId = btn.getAttribute('data-mouse-id');
-    if (Date.now() < archiveGuardUntil && btn.closest('.station-card')) return;
+    if (Date.now() < archiveGuardUntil && (btn.closest('.station-card') || action === 'take-head')) return;
     if (action === 'queue-select') selectFromQueue(mouseId);
+    else if (action === 'brain-queue-select') selectFromBrainQueue_(mouseId);
+    else if (action === 'take-head') takeHead_(Number(btn.getAttribute('data-slot')));
+    else if (action === 'handoff') saveAndNext(mouseId);
+    else if (action === 'finish-brain') finishBrain_(mouseId);
     else if (action === 'ice-dismiss') dismissIce(mouseId);
     else if (action === 'sac') stampSac(mouseId);
     else if (action === 'blood') stampBlood(mouseId);
@@ -2551,9 +3171,9 @@
     else if (action === 'view-sheet') openSyncedSheet();
   }
 
-  function firstEmptySlot() {
+  function firstEmptySlot(role) {
     for (var i = 0; i < stationCount(); i++) {
-      if (!state.stationSlots[i]) return i;
+      if (!state.stationSlots[i] && roleOf_(i) === (role || 'body')) return i;
     }
     return -1;
   }
@@ -2639,7 +3259,7 @@
     document.body.classList.remove('is-mouse-drag');
     clearDropOver_();
     if (!commit || !gesture.armed) return;
-    var zone = dropZoneAt_(event.clientX, event.clientY);
+    var zone = dropZoneAt_(event.clientX, event.clientY, gesture.mouseId);
     if (!zone) return;
     routeMouse_(gesture.mouseId, zone);
   }
@@ -2659,11 +3279,11 @@
 
   function highlightDrop_(x, y) {
     clearDropOver_();
-    var zone = dropZoneAt_(x, y);
+    var zone = dropZoneAt_(x, y, dragGesture && dragGesture.mouseId);
     if (!zone) return;
     var node = zone.type === 'queue'
       ? el.queueList
-      : el.stations.querySelector('[data-drop-slot="' + zone.index + '"]');
+      : (zone.type === 'brainQueue' ? el.brainQueueList : el.stations.querySelector('[data-drop-slot="' + zone.index + '"]'));
     if (node) node.classList.add('is-drop-over');
   }
 
@@ -2673,7 +3293,7 @@
     });
   }
 
-  function dropZoneAt_(x, y) {
+  function dropZoneAt_(x, y, mouseId) {
     var stack = document.elementsFromPoint(x, y);
     var i;
     for (i = 0; i < stack.length; i++) {
@@ -2681,10 +3301,17 @@
       if (!node || !node.closest) continue;
       if (node.closest('.is-drag-source')) continue;
       var slot = node.closest('[data-drop-slot]');
+      var zone = null;
       if (slot && el.stations && el.stations.contains(slot)) {
-        return { type: 'slot', index: Number(slot.getAttribute('data-drop-slot')) };
+        zone = { type: 'slot', index: Number(slot.getAttribute('data-drop-slot')) };
+      } else if (node.closest('[data-drop-queue]')) {
+        zone = { type: 'queue' };
+      } else if (node.closest('[data-drop-brain-queue]')) {
+        zone = { type: 'brainQueue' };
       }
-      if (node.closest('[data-drop-queue]')) return { type: 'queue' };
+      if (!zone) continue;
+      // With brain stations, a slot of the other kind is not a drop target.
+      if (zoneFits_(mouseId, zone)) return zone;
     }
     return null;
   }
@@ -2694,6 +3321,7 @@
     if (!sel || !state || !sessionActive) return;
     var mouseId = sel.getAttribute('data-mouse-id');
     if (sel.value === 'queue') routeMouse_(mouseId, { type: 'queue' });
+    else if (sel.value === 'brain-queue') routeMouse_(mouseId, { type: 'brainQueue' });
     else routeMouse_(mouseId, { type: 'slot', index: Number(sel.value) });
   }
 
@@ -2711,6 +3339,10 @@
     if (!state || !dest) return false;
     var mouse = mouseById(mouseId);
     if (!mouse || mouse.status === 'done' || mouse.status === 'missing') return false;
+    if (isBrainMode_()) {
+      if (stageOf_(mouse) !== 'body') return routeHead_(mouse, dest);
+      if (!zoneFits_(mouseId, dest)) return false;
+    }
     var fromSlot = slotOfMouse(mouseId);
     var fromQueue = fromSlot < 0 && queueHas_(mouseId);
     if (fromSlot < 0 && !fromQueue) return false;
@@ -2752,7 +3384,56 @@
     return true;
   }
 
+  /** Moves a head between the brain queue and brain stations. A body slot or the main queue is refused. */
+  function routeHead_(mouse, dest) {
+    var mouseId = String(mouse.id);
+    if (!zoneFits_(mouseId, dest)) return false;
+    var fromSlot = slotOfMouse(mouseId);
+    var inQueue = fromSlot < 0 && brainQueueHas_(mouseId);
+    if (fromSlot < 0 && !inQueue) return false;
+    if (dest.type === 'brainQueue') {
+      if (fromSlot < 0) return false;
+      state.stationSlots[fromSlot] = null;
+      mouse.stage = 'brainWait';
+      mouse.stationIndex = null;
+      takeBrainQueue_(mouseId);
+      state.brainQueue.unshift(mouseId);
+      persist();
+      renderAll();
+      return true;
+    }
+    var to = Number(dest.index);
+    if (!(to >= 0) || to >= stationCount() || fromSlot === to) return false;
+    var occupantId = state.stationSlots[to] ? String(state.stationSlots[to]) : '';
+    if (fromSlot >= 0) state.stationSlots[fromSlot] = null;
+    else takeBrainQueue_(mouseId);
+    if (occupantId && occupantId !== mouseId) {
+      var occupant = mouseById(occupantId);
+      if (fromSlot >= 0) {
+        state.stationSlots[fromSlot] = occupantId;
+        if (occupant && !isTerminal(occupant)) {
+          occupant.brainStudent = (state.stationStudents && state.stationStudents[fromSlot]) || '';
+        }
+      } else if (occupant && !isTerminal(occupant)) {
+        occupant.stage = 'brainWait';
+        takeBrainQueue_(occupantId);
+        state.brainQueue.unshift(occupantId);
+      }
+    }
+    state.stationSlots[to] = mouseId;
+    mouse.stage = 'brain';
+    mouse.status = 'active';
+    mouse.brainStudent = (state.stationStudents && state.stationStudents[to]) || '';
+    persist();
+    renderAll();
+    return true;
+  }
+
   function syncStationIndexes_() {
+    if (isBrainMode_()) {
+      syncSplitStations_();
+      return;
+    }
     var seen = {};
     var i;
     for (i = 0; i < stationCount(); i++) {
@@ -2795,6 +3476,78 @@
       seen[id] = true;
     });
     state.queueOrder = queue;
+  }
+
+  /**
+   * syncStationIndexes_ with brain stations: a mouse lives in the main queue, a body slot, the brain
+   * queue or a brain slot. A head that lost its brain slot goes back to the front of the brain queue.
+   */
+  function syncSplitStations_() {
+    var seen = {};
+    var i;
+    for (i = 0; i < stationCount(); i++) {
+      var id = state.stationSlots[i] ? String(state.stationSlots[i]) : '';
+      var mouse = id ? state.miceById[id] : null;
+      var fits = !!mouse && (roleOf_(i) === 'brain') === (stageOf_(mouse) !== 'body');
+      if (!id || !mouse || seen[id] || isTerminal(mouse) || !fits) {
+        state.stationSlots[i] = null;
+        if (mouse && isTerminal(mouse)) mouse.stationIndex = null;
+        continue;
+      }
+      seen[id] = true;
+      mouse.status = 'active';
+      mouse.stationIndex = i;
+      if (roleOf_(i) === 'brain') mouse.stage = 'brain';
+      state.stationSlots[i] = id;
+    }
+    var heads = [];
+    (state.brainQueue || []).forEach(function (raw) {
+      var hid = String(raw);
+      var head = state.miceById[hid];
+      if (!head || seen[hid] || isTerminal(head) || stageOf_(head) === 'body') return;
+      head.stage = 'brainWait';
+      head.status = 'active';
+      head.stationIndex = null;
+      heads.push(hid);
+      seen[hid] = true;
+    });
+    var queue = [];
+    (state.queueOrder || []).forEach(function (raw) {
+      var qid = String(raw);
+      var queued = state.miceById[qid];
+      if (!queued || seen[qid] || stageOf_(queued) !== 'body') return;
+      if (isTerminal(queued)) {
+        queued.stationIndex = null;
+        return;
+      }
+      queued.status = 'queued';
+      queued.stationIndex = null;
+      queue.push(qid);
+      seen[qid] = true;
+    });
+    Object.keys(state.miceById || {}).forEach(function (id) {
+      if (seen[id]) return;
+      var extra = state.miceById[id];
+      if (!extra || isTerminal(extra)) {
+        if (extra) extra.stationIndex = null;
+        return;
+      }
+      extra.stationIndex = null;
+      if (extra.stage === 'brain') {
+        extra.stage = 'brainWait';
+        extra.status = 'active';
+        heads.unshift(String(id));
+      } else if (extra.stage === 'brainWait') {
+        extra.status = 'active';
+        heads.push(String(id));
+      } else {
+        extra.status = 'queued';
+        queue.push(String(id));
+      }
+      seen[id] = true;
+    });
+    state.queueOrder = queue;
+    state.brainQueue = heads;
   }
 
   function pullNextInto(slot) {
@@ -2898,6 +3651,8 @@
   function markMissing(mouseId) {
     var mouse = mouseById(mouseId);
     if (!mouse || isTerminal(mouse)) return;
+    // With brain stations "חסר / מת" belongs to the body station; a handed-over head is not marked here.
+    if (isBrainMode_() && stageOf_(mouse) !== 'body') return;
     archiveWithUndo_(mouse, 'missing');
   }
 
@@ -2933,6 +3688,12 @@
       });
       return;
     }
+    // Brain stations: the body station hands the head over (same checks as "שמור והבא").
+    if (isBrainMode_() && stageOf_(mouse) === 'body') {
+      handOffHead_(mouse);
+      return;
+    }
+    if (isBrainMode_()) return;
     archiveWithUndo_(mouse, 'done');
   }
 
@@ -2944,10 +3705,13 @@
     };
     if (status === 'done' && hasBloodColumn() && !mouse.bloodTime) mouse.bloodTime = 'N/A';
     var slot = slotOfMouse(mouse.id);
+    var brainFinish = isBrainMode_() && stageOf_(mouse) === 'brain';
     archiveMouse(mouse, status);
     archiveGuardUntil = Date.now() + ARCHIVE_TAP_GUARD_MS;
     var pulledId = null;
-    if (slot >= 0) {
+    if (slot >= 0 && brainFinish) {
+      state.stationSlots[slot] = null;
+    } else if (slot >= 0) {
       pullNextInto(slot);
       pulledId = state.stationSlots[slot] ? String(state.stationSlots[slot]) : null;
     }
@@ -2955,7 +3719,10 @@
     var mouseId = String(mouse.id);
     var text = 'עכבר ' + iso('#' + mouse.mouseNo) + (status === 'missing' ? ' סומן חסר / מת' : ' נשמר');
     // Toast first: while its Undo is offered, renderAll() holds back the completion export.
-    showToast(text, 'ביטול', function () { undoArchive_(mouseId, slot, pulledId, before); });
+    showToast(text, 'ביטול', function () {
+      if (brainFinish) undoBrainFinish_(mouseId, slot, before);
+      else undoArchive_(mouseId, slot, pulledId, before);
+    });
     renderAll();
   }
 
@@ -2973,6 +3740,17 @@
     mouse.status = 'queued';
     state.completedAtMs = null;
     completionSyncFired = false;
+    placeBackInSlot_(mouse, slot, pulledId);
+    persist();
+    renderAll();
+    return true;
+  }
+
+  /**
+   * Back to its station when the station is empty or still holds the untouched mouse that was pulled
+   * in (that one returns to the head of the queue); otherwise to the head of the queue.
+   */
+  function placeBackInSlot_(mouse, slot, pulledId) {
     var placed = false;
     if (slot >= 0 && slot < stationCount()) {
       var current = state.stationSlots[slot] ? String(state.stationSlots[slot]) : '';
@@ -2995,9 +3773,6 @@
       takeQueue_(mouse.id);
       state.queueOrder.unshift(String(mouse.id));
     }
-    persist();
-    renderAll();
-    return true;
   }
 
   function showToast(text, actionLabel, onAction) {
@@ -3058,8 +3833,13 @@
     mouse.notes = generateNotes(mouse);
   }
 
-  function organOptions() {
-    return ((state.source && state.source.modalOrgans) || (state.source && state.source.chips) || []).slice();
+  function organOptions(mouse) {
+    var all = ((state.source && state.source.modalOrgans) || (state.source && state.source.chips) || []).slice();
+    if (!isBrainMode_() || !mouse) return all;
+    // Brain stations: a head lists only brain parts, a body station only the other organs.
+    if (stageOf_(mouse) !== 'body') return brainChipNames_();
+    var brain = namesForChip('Brain');
+    return all.filter(function (name) { return brain.indexOf(name) < 0; });
   }
 
   function openInternalSwap(mouseId) {
@@ -3074,7 +3854,7 @@
       renderStations();
       return;
     }
-    var opts = organSelectHtml(organOptions(), 'organA') + organSelectHtml(organOptions(), 'organB');
+    var opts = organSelectHtml(organOptions(mouse), 'organA') + organSelectHtml(organOptions(mouse), 'organB');
     openModal('החלפה פנימית — ' + iso('#' + mouse.mouseNo), opts, { type: 'internal', mouseId: mouseId });
   }
 
@@ -3433,7 +4213,8 @@
     opts = opts || {};
     if (!state || syncing || !tabMayWrite_()) return;
     if (!opts.auto && !opts.confirmed) {
-      var leftover = (state.queueOrder || []).length + state.stationSlots.filter(Boolean).length;
+      var leftover = (state.queueOrder || []).length + state.stationSlots.filter(Boolean).length +
+        (state.brainQueue || []).length;
       if (leftover) {
         askConfirm({
           title: 'יש עכברים שעוד לא הסתיימו',
@@ -3694,7 +4475,33 @@
       onSync: onSync,
       stationCardHtml: stationCardHtml,
       renderQueue: renderQueue,
-      namesForChip: namesForChip
+      namesForChip: namesForChip,
+      hydrateState: hydrateState,
+      mergeMiceIntoState: mergeMiceIntoState,
+      persist: persist,
+      routeMouse: routeMouse_,
+      takeHead: takeHead_,
+      selectFromBrainQueue: selectFromBrainQueue_,
+      finishBrain: finishBrain_,
+      brainStationCardHtml: brainStationCardHtml,
+      organOptions: organOptions,
+      isBrainMode: isBrainMode_,
+      renderAll: renderAll,
+      openSetup: function (source) {
+        pendingSource = source;
+        setupCount = STATION_DEFAULT;
+        setupStudents = [];
+        resetSplitSetup_();
+        renderStationSetup();
+      },
+      setup: {
+        setMode: setSplitMode_,
+        setCounts: setSplitCounts_,
+        setName: setSplitName_,
+        setPlainName: function (i, v) { setupStudents[i] = v; refreshStartButton(); },
+        countsValid: splitCountsValid_,
+        confirm: confirmStationSetup
+      }
     });
   }
 
