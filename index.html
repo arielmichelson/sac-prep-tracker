@@ -479,6 +479,20 @@
   .brain-empty { flex-direction: column; gap: 10px; }
   .btn-take-head { min-height: var(--tap); }
   .brain-times { margin: 0; }
+  .btn-handoff { width: 100%; min-height: var(--tap); }
+  .head-status {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-height: var(--tap);
+    padding: 6px 12px;
+    border-radius: var(--radius-sm);
+    border: 1px dashed var(--line-strong);
+    background: var(--well);
+    color: var(--brand);
+    font-weight: 800;
+  }
+  .head-status.is-brainDone { border-style: solid; border-color: #b7dfc8; background: var(--sac-bg); color: var(--sac-dark); }
   .brain-queue { display: flex; flex-direction: column; min-height: 0; border-top: 1px solid var(--line); }
   .brain-queue-list { max-height: 40vh; overflow: auto; }
   body.is-mouse-drag .brain-queue-list.is-drop-over { outline-color: var(--sac); background: var(--sac-bg); }
@@ -1820,6 +1834,8 @@
     // Brain stations: where the head is and who handles it. Absent in sessions without them.
     if (prev.stage) target.stage = prev.stage;
     if (prev.brainStudent) target.brainStudent = prev.brainStudent;
+    if (typeof prev.bodyDone === 'boolean') target.bodyDone = prev.bodyDone;
+    if (Array.isArray(prev.selectedBrainOrgans)) target.selectedBrainOrgans = prev.selectedBrainOrgans.slice();
   }
 
   function mergeMiceIntoState(baseState, source) {
@@ -1853,6 +1869,12 @@
       var slot = oldSlots[s];
       fresh.stationSlots.push(slot && fresh.miceById[String(slot)] ? slot : null);
     }
+    if (fresh.stationRoles) {
+      // Brain stations: the body half and the head are placed separately (repairSplit_).
+      fresh.queueOrder = (baseState.queueOrder || []).map(String);
+      fresh.brainQueue = (baseState.brainQueue || []).map(String);
+      repairSplit_(fresh);
+    } else {
     var inStation = {};
     fresh.stationSlots.forEach(function (id, index) {
       if (!id || !fresh.miceById[String(id)]) return;
@@ -1862,11 +1884,8 @@
     Object.keys(fresh.miceById).forEach(function (id) {
       var mouse = fresh.miceById[id];
       if (!mouse || mouse.status !== 'active' || inStation[String(id)]) return;
-      // A head waiting for (or at) a brain station is not a queued body mouse.
-      if (fresh.stationRoles && stageOf_(mouse) !== 'body') return;
       var idx = mouse.stationIndex == null || mouse.stationIndex === '' ? -1 : Number(mouse.stationIndex);
-      var roleFits = !fresh.stationRoles || fresh.stationRoles[idx] !== 'brain';
-      if (idx >= 0 && idx < fresh.stationCount && !fresh.stationSlots[idx] && roleFits) {
+      if (idx >= 0 && idx < fresh.stationCount && !fresh.stationSlots[idx]) {
         fresh.stationSlots[idx] = String(id);
         inStation[String(id)] = true;
         mouse.stationIndex = idx;
@@ -1887,11 +1906,6 @@
       order.push(id);
     });
     fresh.queueOrder = order;
-    if (fresh.stationRoles) {
-      fresh.brainQueue = (baseState.brainQueue || []).filter(function (id) {
-        var mouse = fresh.miceById[String(id)];
-        return !!mouse && !inStation[String(id)] && !isTerminal(mouse) && stageOf_(mouse) !== 'body';
-      }).map(String);
     }
     fresh.iceTimers = baseState.iceTimers || [];
     fresh.exported = !!baseState.exported;
@@ -2051,7 +2065,7 @@
     el.stationModeBox.classList.remove('hidden');
     el.stationModeBox.innerHTML = '<label class="check split-toggle"><input type="checkbox" id="brainModeToggle"' +
       (setupBrainMode ? ' checked' : '') + '> תחנות נפרדות לראש ומוח</label>' +
-      '<p class="hint">תחנות גוף מסיימות את הגוף ומעבירות את הראש לתחנות מוח.</p>';
+      '<p class="hint">תחנות גוף מעבירות את הראש לתחנות מוח וממשיכות לעבוד על הגוף במקביל.</p>';
     var box = el.stationModeBox.querySelector('#brainModeToggle');
     if (box) box.addEventListener('change', function () { setSplitMode_(box.checked); });
   }
@@ -2142,9 +2156,28 @@
     return isBrainMode_() && state.stationRoles[slot] === 'brain' ? 'brain' : 'body';
   }
 
-  /** 'body' (at or waiting for a body station), 'brainWait' (head in the brain queue) or 'brain' (at a brain station). */
-  function stageOf_(mouse) {
-    return mouse && (mouse.stage === 'brainWait' || mouse.stage === 'brain') ? mouse.stage : 'body';
+  /**
+   * Where the head is: '' (still with the body), 'brainWait' (brain queue), 'brain' (at a brain station)
+   * or 'brainDone'. The body half is tracked apart from it by mouse.bodyDone, so one mouse can be at a
+   * body station and in the brain queue or at a brain station at the same time.
+   */
+  function headStage_(mouse) {
+    var stage = mouse && mouse.stage;
+    return stage === 'brainWait' || stage === 'brain' || stage === 'brainDone' ? stage : '';
+  }
+
+  function headOut_(mouse) {
+    var stage = headStage_(mouse);
+    return stage === 'brainWait' || stage === 'brain';
+  }
+
+  /** The selection list of one card: the brain card keeps its own, so the two cards never share tools. */
+  function selKey_(zone) {
+    return zone === 'brain' ? 'selectedBrainOrgans' : 'selectedOrgans';
+  }
+
+  function zoneOf_(node) {
+    return node && node.closest && node.closest('.brain-card') ? 'brain' : 'body';
   }
 
   function slotsWithRole_(role) {
@@ -2203,26 +2236,211 @@
     return out.length ? out : ['Brain'];
   }
 
-  /** What a brain station records, to tell whether a head was already worked on. */
+  /** What a brain station records (brain parts only), to tell whether a head was already worked on. */
   function brainSnapshot_(mouse) {
-    return JSON.stringify([mouse.organs || {}, mouse.pathology || [], mouse.internalSwaps || [],
-      mouse.crossSwaps || [], mouse.generalNotes || '']);
+    var names = brainChipNames_().concat(namesForChip('Brain'), ['Brain']);
+    function isBrain(name) { return names.indexOf(name) >= 0; }
+    var organs = {};
+    Object.keys(mouse.organs || {}).forEach(function (name) {
+      if (isBrain(name)) organs[name] = mouse.organs[name];
+    });
+    return JSON.stringify([organs,
+      (mouse.pathology || []).filter(function (item) { return item && isBrain(item.organ); }),
+      (mouse.internalSwaps || []).filter(function (item) { return item && (isBrain(item.a) || isBrain(item.b)); }),
+      (mouse.crossSwaps || []).filter(function (item) { return item && isBrain(item.tissue); })]);
+  }
+
+  /**
+   * Puts every brain-mode mouse in its places. The body half (until bodyDone) lives in one body slot or
+   * in the main queue; the head (brainWait/brain) lives in the brain queue or in one brain slot. Works on
+   * any state object (merge and load call it before the state is live).
+   */
+  function repairSplit_(st) {
+    var roles = st.stationRoles || [];
+    var mice = st.miceById || {};
+    function terminal(m) { return m.status === 'done' || m.status === 'missing'; }
+    Object.keys(mice).forEach(function (id) {
+      var m = mice[id];
+      if (!m) return;
+      if ('stage' in m && !headStage_(m)) delete m.stage;
+      if (terminal(m)) return;
+      // Saved by the first brain-stations version: a head on its way meant the body was finished.
+      if (headOut_(m) && typeof m.bodyDone !== 'boolean') m.bodyDone = true;
+      // A finished body never leaves its head behind.
+      if (m.bodyDone && !headStage_(m)) m.stage = 'brainWait';
+      if (m.bodyDone && m.stage === 'brainDone') {
+        m.status = 'done';
+        m.selectedOrgans = [];
+        m.notes = generateNotes(m);
+      }
+    });
+    var seenBody = {};
+    var seenHead = {};
+    var slots = [];
+    for (var i = 0; i < roles.length; i++) {
+      var id = st.stationSlots && st.stationSlots[i] != null ? String(st.stationSlots[i]) : '';
+      var m = id ? mice[id] : null;
+      if (m && terminal(m)) m.stationIndex = null;
+      if (!m || terminal(m)) {
+        slots.push(null);
+      } else if (roles[i] === 'brain') {
+        if (!headOut_(m) || seenHead[id]) {
+          slots.push(null);
+          continue;
+        }
+        seenHead[id] = true;
+        m.stage = 'brain';
+        slots.push(id);
+      } else {
+        if (m.bodyDone || seenBody[id]) {
+          slots.push(null);
+          continue;
+        }
+        seenBody[id] = true;
+        m.status = 'active';
+        m.stationIndex = i;
+        slots.push(id);
+      }
+    }
+    st.stationSlots = slots;
+    var heads = [];
+    (st.brainQueue || []).forEach(function (raw) {
+      var hid = String(raw);
+      var h = mice[hid];
+      if (!h || terminal(h) || !headOut_(h) || seenHead[hid]) return;
+      h.stage = 'brainWait';
+      seenHead[hid] = true;
+      heads.push(hid);
+    });
+    var queue = [];
+    (st.queueOrder || []).forEach(function (raw) {
+      var qid = String(raw);
+      var q = mice[qid];
+      if (!q || terminal(q) || q.bodyDone || seenBody[qid]) return;
+      seenBody[qid] = true;
+      queue.push(qid);
+    });
+    Object.keys(mice).forEach(function (mid) {
+      var x = mice[mid];
+      if (!x || terminal(x)) return;
+      if (!x.bodyDone && !seenBody[mid]) {
+        seenBody[mid] = true;
+        queue.push(String(mid));
+      }
+      if (headOut_(x) && !seenHead[mid]) {
+        seenHead[mid] = true;
+        if (x.stage === 'brain') heads.unshift(String(mid));
+        else heads.push(String(mid));
+        x.stage = 'brainWait';
+      }
+    });
+    queue.forEach(function (qid) {
+      mice[qid].status = 'queued';
+      mice[qid].stationIndex = null;
+    });
+    Object.keys(mice).forEach(function (mid) {
+      var y = mice[mid];
+      if (y && !terminal(y) && y.bodyDone) {
+        y.status = 'active';
+        y.stationIndex = null;
+      }
+    });
+    st.queueOrder = queue;
+    st.brainQueue = heads;
   }
 
   // ---------- Brain stations: flow ----------
 
-  /** Body station done: the head goes to the end of the brain queue; the next mouse takes the body slot. */
-  function handOffHead_(mouse) {
-    var mouseId = String(mouse.id);
-    var before = { selected: selectedOrgans(mouse) };
-    var slot = slotOfMouse(mouseId);
+  /**
+   * "העבר ראש לתחנת מוח": the head joins the end of the brain queue and the same mouse stays at its
+   * body station. Needs a sacrifice time (the head comes off at the sacrifice); weights can come later.
+   */
+  function sendHead_(mouseId) {
+    var mouse = mouseById(mouseId);
+    if (!mouse || isTerminal(mouse) || !isBrainMode_() || headStage_(mouse) || mouse.bodyDone) return false;
+    if (!mouse.sacTime) {
+      askConfirm({
+        title: 'חסרה שעת הקרבה',
+        html: 'כדי להעביר את הראש של עכבר ' + ltr('#' + mouse.mouseNo) + ' צריך שעת הקרבה. ' +
+          'הקישו "עכשיו" כדי לרשום את השעה הנוכחית ולהעביר.',
+        ok: 'עכשיו',
+        onOk: function () {
+          var current = mouseById(mouseId);
+          if (!current || isTerminal(current)) return;
+          current.sacTime = stampNow();
+          sendHead_(mouseId);
+        }
+      });
+      return false;
+    }
+    var id = String(mouse.id);
     mouse.stage = 'brainWait';
-    mouse.status = 'active';
+    mouse.bodyDone = false;
+    takeBrainQueue_(id);
+    state.brainQueue.push(id);
+    archiveGuardUntil = Date.now() + ARCHIVE_TAP_GUARD_MS;
+    persist();
+    var snapshot = brainSnapshot_(mouse);
+    showToast('הראש של עכבר ' + iso('#' + mouse.mouseNo) + ' הועבר לתחנת מוח', 'ביטול', function () {
+      undoHandoff_(id, snapshot);
+    });
+    renderAll();
+    return true;
+  }
+
+  /**
+   * Takes a handoff back; the body station is not touched (the mouse never left it). A head already at a
+   * brain station comes back only when nothing was recorded on its brain parts there.
+   */
+  function undoHandoff_(mouseId, snapshot) {
+    var mouse = mouseById(mouseId);
+    if (!state || !mouse || isTerminal(mouse) || mouse.bodyDone) return false;
+    var stage = headStage_(mouse);
+    if (!stage) return false;
+    if (stage === 'brainDone' || (stage === 'brain' && brainSnapshot_(mouse) !== snapshot)) {
+      showToast('הראש כבר נלקח בתחנת מוח.');
+      return false;
+    }
+    var brainSlot = slotOfMouse(mouseId, 'brain');
+    if (brainSlot >= 0) state.stationSlots[brainSlot] = null;
+    takeBrainQueue_(mouseId);
+    delete mouse.stage;
+    delete mouse.brainStudent;
+    delete mouse.bodyDone;
+    mouse.selectedBrainOrgans = [];
+    persist();
+    renderAll();
+    return true;
+  }
+
+  /**
+   * "סיום גוף והבא" (or "שמור והבא" once the brain is done): the body is finished and the next mouse
+   * takes the body station. A head not sent yet goes to the brain queue now, so it is never forgotten.
+   * The mouse is done only when the brain is done too.
+   */
+  function finishBody_(mouse) {
+    var mouseId = String(mouse.id);
+    var slot = slotOfMouse(mouseId, 'body');
+    var before = {
+      selected: selectedOrgans(mouse),
+      bloodTime: mouse.bloodTime || '',
+      notes: mouse.notes || ''
+    };
+    if (!headStage_(mouse)) {
+      mouse.stage = 'brainWait';
+      takeBrainQueue_(mouseId);
+      state.brainQueue.push(mouseId);
+    }
+    // Blood belongs to the body station: "N/A" is filled here, never at the brain station.
+    if (hasBloodColumn() && !mouse.bloodTime) mouse.bloodTime = 'N/A';
+    mouse.bodyDone = true;
     mouse.selectedOrgans = [];
     mouse.stationIndex = null;
     if (slot >= 0) state.stationSlots[slot] = null;
-    takeBrainQueue_(mouseId);
-    state.brainQueue.push(mouseId);
+    else takeQueue_(mouseId);
+    var completes = mouse.stage === 'brainDone';
+    if (completes) archiveMouse(mouse, 'done');
+    else mouse.status = 'active';
     archiveGuardUntil = Date.now() + ARCHIVE_TAP_GUARD_MS;
     var pulledId = null;
     if (slot >= 0) {
@@ -2230,32 +2448,25 @@
       pulledId = state.stationSlots[slot] ? String(state.stationSlots[slot]) : null;
     }
     persist();
-    var snapshot = brainSnapshot_(mouse);
-    showToast('הראש של עכבר ' + iso('#' + mouse.mouseNo) + ' הועבר לתחנת מוח', 'ביטול', function () {
-      undoHandoff_(mouseId, slot, pulledId, before, snapshot);
-    });
+    var text = completes
+      ? 'עכבר ' + iso('#' + mouse.mouseNo) + ' הושלם'
+      : 'הגוף של עכבר ' + iso('#' + mouse.mouseNo) + ' נשמר';
+    showToast(text, 'ביטול', function () { undoBodyFinish_(mouseId, slot, pulledId, before); });
     renderAll();
   }
 
-  /**
-   * Takes a handoff back. A head already seated at a brain station comes back only when nothing was
-   * recorded there; recorded data is never dropped.
-   */
-  function undoHandoff_(mouseId, slot, pulledId, before, snapshot) {
+  /** Back to the body station (or the head of the queue); the head, the brain queue and brain slots stay. */
+  function undoBodyFinish_(mouseId, slot, pulledId, before) {
     var mouse = mouseById(mouseId);
-    if (!state || !mouse || isTerminal(mouse) || stageOf_(mouse) === 'body') return false;
-    var brainSlot = slotOfMouse(mouseId);
-    if (brainSlot >= 0) {
-      if (brainSnapshot_(mouse) !== snapshot) {
-        showToast('הראש כבר נלקח בתחנת מוח.');
-        return false;
-      }
-      state.stationSlots[brainSlot] = null;
+    if (!state || !mouse || !mouse.bodyDone || mouse.status === 'missing') return false;
+    if (mouse.status === 'done') {
+      mouse.notes = before.notes;
+      state.completedAtMs = null;
+      completionSyncFired = false;
     }
-    takeBrainQueue_(mouseId);
-    delete mouse.stage;
-    delete mouse.brainStudent;
+    mouse.bodyDone = false;
     mouse.selectedOrgans = before.selected;
+    mouse.bloodTime = before.bloodTime;
     mouse.status = 'queued';
     placeBackInSlot_(mouse, slot, pulledId);
     persist();
@@ -2268,12 +2479,10 @@
     if (!isBrainMode_() || roleOf_(slot) !== 'brain' || state.stationSlots[slot]) return false;
     var id = mouseId ? String(mouseId) : (state.brainQueue || [])[0];
     var mouse = id ? mouseById(id) : null;
-    if (!mouse || stageOf_(mouse) !== 'brainWait' || !brainQueueHas_(id)) return false;
+    if (!mouse || isTerminal(mouse) || headStage_(mouse) !== 'brainWait' || !brainQueueHas_(id)) return false;
     takeBrainQueue_(id);
     state.stationSlots[slot] = String(id);
     mouse.stage = 'brain';
-    mouse.status = 'active';
-    mouse.stationIndex = slot;
     mouse.brainStudent = (state.stationStudents && state.stationStudents[slot]) || '';
     persist();
     renderAll();
@@ -2289,29 +2498,46 @@
     return takeHead_(slot, mouseId);
   }
 
-  /** "סיום מוח": the mouse is done. Brain stations do not pull the next head by themselves. */
+  /**
+   * "סיום מוח": the head is finished and leaves the brain station (no auto-pull). The mouse is done only
+   * if the body is finished too; otherwise it stays at its body station.
+   */
   function finishBrain_(mouseId) {
     var mouse = mouseById(mouseId);
-    if (!mouse || isTerminal(mouse) || !isBrainMode_() || stageOf_(mouse) !== 'brain') return;
-    archiveWithUndo_(mouse, 'done');
+    if (!mouse || isTerminal(mouse) || !isBrainMode_() || headStage_(mouse) !== 'brain') return;
+    var id = String(mouse.id);
+    var slot = slotOfMouse(id, 'brain');
+    var before = { selected: (mouse.selectedBrainOrgans || []).slice(), notes: mouse.notes || '' };
+    mouse.stage = 'brainDone';
+    mouse.selectedBrainOrgans = [];
+    if (slot >= 0) state.stationSlots[slot] = null;
+    var completes = !!mouse.bodyDone;
+    if (completes) archiveMouse(mouse, 'done');
+    archiveGuardUntil = Date.now() + ARCHIVE_TAP_GUARD_MS;
+    persist();
+    var text = completes
+      ? 'עכבר ' + iso('#' + mouse.mouseNo) + ' הושלם'
+      : 'המוח של עכבר ' + iso('#' + mouse.mouseNo) + ' נשמר (ממתין לסיום גוף)';
+    showToast(text, 'ביטול', function () { undoBrainFinish_(id, slot, before); });
+    renderAll();
   }
 
+  /** Back to its brain station if it is free, else the front of the brain queue. The body is not touched. */
   function undoBrainFinish_(mouseId, slot, before) {
     var mouse = mouseById(mouseId);
-    if (!state || !mouse || !isTerminal(mouse)) return false;
-    mouse.notes = before.notes;
-    mouse.selectedOrgans = before.selected;
-    mouse.bloodTime = before.bloodTime;
-    mouse.status = 'active';
-    state.completedAtMs = null;
-    completionSyncFired = false;
+    if (!state || !mouse || headStage_(mouse) !== 'brainDone' || mouse.status === 'missing') return false;
+    if (mouse.status === 'done') {
+      mouse.status = 'active';
+      mouse.notes = before.notes;
+      state.completedAtMs = null;
+      completionSyncFired = false;
+    }
+    mouse.selectedBrainOrgans = before.selected;
     if (slot >= 0 && roleOf_(slot) === 'brain' && !state.stationSlots[slot]) {
       state.stationSlots[slot] = String(mouse.id);
       mouse.stage = 'brain';
-      mouse.stationIndex = slot;
     } else {
       mouse.stage = 'brainWait';
-      mouse.stationIndex = null;
       takeBrainQueue_(mouse.id);
       state.brainQueue.unshift(String(mouse.id));
     }
@@ -2327,16 +2553,19 @@
     return 'תחנת גוף ' + (slot + 1);
   }
 
-  /** A drop or route target that fits the mouse: body mice stay with body stations, heads with brain stations. */
-  function zoneFits_(mouseId, zone) {
+  /**
+   * A drop or route target that fits: the body half moves between the queue and body stations, the head
+   * between the brain queue and brain stations. half is 'body' or 'head'; without it the target decides.
+   */
+  function zoneFits_(mouseId, zone, half) {
     if (!zone) return false;
     if (!isBrainMode_()) return zone.type !== 'brainQueue';
     var mouse = mouseById(mouseId);
-    if (!mouse) return zone.type !== 'brainQueue';
-    var head = stageOf_(mouse) !== 'body';
-    if (zone.type === 'queue') return !head;
-    if (zone.type === 'brainQueue') return head;
-    return (roleOf_(Number(zone.index)) === 'brain') === head;
+    if (!mouse || isTerminal(mouse)) return false;
+    var headZone = zone.type === 'brainQueue' || (zone.type === 'slot' && roleOf_(Number(zone.index)) === 'brain');
+    var which = half || (headZone ? 'head' : 'body');
+    if (which === 'head') return headZone && headOut_(mouse);
+    return !headZone && !mouse.bodyDone;
   }
 
   /** A new session starts with every station holding the next queued mouse, like "save and next". */
@@ -2447,6 +2676,7 @@
       Object.keys(nextState.miceById || {}).forEach(function (id) {
         var stray = nextState.miceById[id];
         if (stray && 'stage' in stray) delete stray.stage;
+        if (stray && 'bodyDone' in stray) delete stray.bodyDone;
       });
     }
     nextState.stationCount = count;
@@ -2456,30 +2686,12 @@
     while (nextState.stationSlots.length < count) nextState.stationSlots.push(null);
     nextState.stationStudents = nextState.stationStudents.slice(0, count);
     nextState.stationSlots = nextState.stationSlots.slice(0, count);
-    if (roles) {
-      // Unknown or repeated ids leave the slots and the brain queue; a head stays in one place.
-      var placed = {};
-      nextState.stationSlots = nextState.stationSlots.map(function (raw) {
-        var sid = raw == null ? '' : String(raw);
-        if (!sid || !(nextState.miceById || {})[sid] || placed[sid]) return null;
-        placed[sid] = true;
-        return sid;
-      });
-      nextState.brainQueue = (Array.isArray(nextState.brainQueue) ? nextState.brainQueue : []).map(String)
-        .filter(function (qid) {
-          if (!(nextState.miceById || {})[qid] || placed[qid]) return false;
-          placed[qid] = true;
-          return true;
-        });
-      Object.keys(nextState.miceById || {}).forEach(function (id) {
-        var head = nextState.miceById[id];
-        if (head && 'stage' in head && head.stage !== 'brainWait' && head.stage !== 'brain') delete head.stage;
-      });
-    }
     var fields = (nextState.source && nextState.source.weightFields) || [];
     Object.keys(nextState.miceById || {}).forEach(function (id) {
       normalizeMouse(nextState.miceById[id], fields);
     });
+    // Brain stations: unknown or repeated ids leave the slots and queues; body and head are placed apart.
+    if (roles) repairSplit_(nextState);
     return nextState;
   }
 
@@ -2684,8 +2896,8 @@
     return '<span class="drag-handle" title="גרור לשיבוץ או העברת תחנה" aria-label="גרור לשיבוץ או העברת תחנה">⠿</span>';
   }
 
-  function routeMenuHtml(mouseId, slot) {
-    if (isBrainMode_()) return routeMenuSplitHtml_(mouseId, slot);
+  function routeMenuHtml(mouseId, slot, half) {
+    if (isBrainMode_()) return routeMenuSplitHtml_(mouseId, slot, half);
     var html = '<select class="station-route" data-mouse-id="' + escapeHtml(mouseId) + '" aria-label="תחנה" title="תחנה">';
     html += '<option value="queue"' + (slot < 0 ? ' selected' : '') + '>בתור</option>';
     var i;
@@ -2697,8 +2909,8 @@
   }
 
   /** Brain stations on: a body mouse moves between the queue and body stations, a head between the brain queue and brain stations. */
-  function routeMenuSplitHtml_(mouseId, slot) {
-    var head = stageOf_(mouseById(mouseId)) !== 'body';
+  function routeMenuSplitHtml_(mouseId, slot, half) {
+    var head = half ? half === 'head' : (slot >= 0 && roleOf_(slot) === 'brain');
     var html = '<select class="station-route" data-mouse-id="' + escapeHtml(mouseId) + '" aria-label="תחנה" title="תחנה">';
     html += head
       ? '<option value="brain-queue"' + (slot < 0 ? ' selected' : '') + '>תור מוח</option>'
@@ -2742,7 +2954,7 @@
         '<span class="queue-no">' + ltr('#' + mouse.mouseNo) + '</span>' +
         (mouse.tag ? '<span class="queue-tag">' + ltr(mouse.tag) + '</span>' : '') +
         (meta.length ? '<span class="queue-meta">' + meta.join('') + '</span>' : '') +
-        '</button>' + routeMenuHtml(id, -1) + '</article>';
+        '</button>' + routeMenuHtml(id, -1, 'head') + '</article>';
     }).join('');
   }
 
@@ -2868,7 +3080,7 @@
     return current;
   }
 
-  function chipVisual(mouse, name) {
+  function chipVisual(mouse, name, zone) {
     var names = namesForChip(name);
     var missing = false;
     var path = false;
@@ -2892,7 +3104,7 @@
       missing: missing,
       path: path,
       swap: swap,
-      selected: (mouse.selectedOrgans || []).indexOf(name) >= 0
+      selected: (mouse[selKey_(zone)] || []).indexOf(name) >= 0
     };
   }
 
@@ -2979,9 +3191,25 @@
       '<label class="mouse-notes"><span class="label">הערות כלליות</span>' +
       '<textarea data-general-notes="1" data-mouse-id="' + id + '">' + escapeHtml(mouse.generalNotes || '') + '</textarea></label>' +
       (isBrainMode_()
-        ? '<button type="button" class="btn btn-primary btn-next" data-action="handoff" data-mouse-id="' + id + '">העבר ראש לתחנת מוח</button>'
+        ? bodyFinishHtml_(mouse)
         : '<button type="button" class="btn btn-primary btn-next" data-action="save-next" data-mouse-id="' + id + '">שמור והבא</button>') +
       '</article>';
+  }
+
+  /** Brain stations, body card: send the head (or its live status), then finish the body. */
+  function bodyFinishHtml_(mouse) {
+    var id = escapeHtml(mouse.id);
+    var stage = headStage_(mouse);
+    var head;
+    if (!stage) {
+      head = '<button type="button" class="btn btn-ghost btn-handoff" data-action="handoff" data-mouse-id="' + id +
+        '">העבר ראש לתחנת מוח</button>';
+    } else {
+      var label = stage === 'brainWait' ? 'ראש בתור למוח' : (stage === 'brain' ? 'ראש בתחנת מוח' : 'מוח הושלם ✓');
+      head = '<div class="head-status is-' + stage + '" role="status">' + label + '</div>';
+    }
+    return head + '<button type="button" class="btn btn-primary btn-next" data-action="save-next" data-mouse-id="' + id + '">' +
+      (stage === 'brainDone' ? 'שמור והבא' : 'סיום גוף והבא') + '</button>';
   }
 
   /** Brain station: the head only. Times are read-only; no weights, no sac/blood stamps, no "חסר / מת". */
@@ -2989,7 +3217,7 @@
     var id = escapeHtml(mouse.id);
     var anyDot = false;
     var chips = brainChipNames_().map(function (name) {
-      var vis = chipVisual(mouse, name);
+      var vis = chipVisual(mouse, name, 'brain');
       var cls = 'chip';
       if (vis.selected) cls += ' is-selected';
       if (vis.missing) cls += ' is-missing';
@@ -3008,12 +3236,13 @@
       ? '<div class="legend"><span><i class="dot dot-missing"></i>חסר</span>' +
         '<span><i class="dot dot-path"></i>פתולוגיה / PFA</span><span><i class="dot dot-swap"></i>החלפה</span></div>'
       : '';
-    var toolDis = (mouse.selectedOrgans || []).length ? '' : ' disabled';
+    var toolDis = (mouse.selectedBrainOrgans || []).length ? '' : ' disabled';
     var facts = factHtml('כלוב', mouse.cage) + factHtml('סימון אוזן', mouse.tag) + factHtml('PyRAT ID', mouse.pyrat);
     if (mouse.genotype) facts += factHtml('גנוטיפ', mouse.genotype);
     if (mouse.treatment) facts += factHtml('טיפול', mouse.treatment);
     var times = factHtml('הוקרב בשעה', mouse.sacTime);
     if (mouse.bloodTime && mouse.bloodTime !== 'N/A') times += factHtml('דם נלקח בשעה', mouse.bloodTime);
+    times += factHtml('גוף', mouse.bodyDone ? 'נשמר' : 'בעבודה');
     return '<article class="station-card brain-card" draggable="false" data-slot="' + slot + '" data-mouse-id="' + id + '">' +
       '<div class="card-top">' +
       '<div class="card-move">' + dragHandleHtml() + routeMenuHtml(mouse.id, slot) + '</div>' +
@@ -3110,9 +3339,10 @@
     state.stationStudents[slot] = event.target.value;
     var mouseId = state.stationSlots[slot];
     var mouse = mouseId ? mouseById(mouseId) : null;
-    if (mouse && mouse.status === 'active') {
-      if (roleOf_(slot) === 'brain') mouse.brainStudent = event.target.value;
-      else mouse.student = event.target.value;
+    if (mouse && roleOf_(slot) === 'brain') {
+      if (!isTerminal(mouse)) mouse.brainStudent = event.target.value;
+    } else if (mouse && mouse.status === 'active') {
+      mouse.student = event.target.value;
     }
     persist();
   }
@@ -3120,26 +3350,28 @@
   function onChipClick(event) {
     var mouseId = event.currentTarget.getAttribute('data-mouse-id');
     var organ = event.currentTarget.getAttribute('data-chip');
-    toggleSelected(mouseId, organ);
+    toggleSelected(mouseId, organ, zoneOf_(event.currentTarget));
   }
 
-  function toggleSelected(mouseId, organ) {
+  function toggleSelected(mouseId, organ, zone) {
     var mouse = mouseById(mouseId);
     if (!mouse || !organ) return;
-    if (!Array.isArray(mouse.selectedOrgans)) mouse.selectedOrgans = [];
-    var index = mouse.selectedOrgans.indexOf(organ);
-    if (index >= 0) mouse.selectedOrgans.splice(index, 1);
-    else mouse.selectedOrgans.push(organ);
+    var key = selKey_(zone);
+    if (!Array.isArray(mouse[key])) mouse[key] = [];
+    var index = mouse[key].indexOf(organ);
+    if (index >= 0) mouse[key].splice(index, 1);
+    else mouse[key].push(organ);
     persist();
     renderStations();
   }
 
-  function selectedOrgans(mouse) {
-    return mouse && Array.isArray(mouse.selectedOrgans) ? mouse.selectedOrgans.slice() : [];
+  function selectedOrgans(mouse, zone) {
+    var key = selKey_(zone);
+    return mouse && Array.isArray(mouse[key]) ? mouse[key].slice() : [];
   }
 
-  function requireSelection(mouse) {
-    var selected = selectedOrgans(mouse);
+  function requireSelection(mouse, zone) {
+    var selected = selectedOrgans(mouse, zone);
     if (!selected.length) {
       el.syncStatus.textContent = 'קודם מסמנים איבר אחד או יותר.';
       return null;
@@ -3153,21 +3385,22 @@
     if (btn.disabled) return;
     var action = btn.getAttribute('data-action');
     var mouseId = btn.getAttribute('data-mouse-id');
+    var zone = zoneOf_(btn);
     if (Date.now() < archiveGuardUntil && (btn.closest('.station-card') || action === 'take-head')) return;
     if (action === 'queue-select') selectFromQueue(mouseId);
     else if (action === 'brain-queue-select') selectFromBrainQueue_(mouseId);
     else if (action === 'take-head') takeHead_(Number(btn.getAttribute('data-slot')));
-    else if (action === 'handoff') saveAndNext(mouseId);
+    else if (action === 'handoff') sendHead_(mouseId);
     else if (action === 'finish-brain') finishBrain_(mouseId);
     else if (action === 'ice-dismiss') dismissIce(mouseId);
     else if (action === 'sac') stampSac(mouseId);
     else if (action === 'blood') stampBlood(mouseId);
     else if (action === 'missing') markMissing(mouseId);
     else if (action === 'save-next') saveAndNext(mouseId);
-    else if (action === 'mark-missing') markOrgansMissing(mouseId);
-    else if (action === 'swap-internal') openInternalSwap(mouseId);
-    else if (action === 'swap-cross') openCrossSwap(mouseId);
-    else if (action === 'pathology') openPathology(mouseId);
+    else if (action === 'mark-missing') markOrgansMissing(mouseId, zone);
+    else if (action === 'swap-internal') openInternalSwap(mouseId, zone);
+    else if (action === 'swap-cross') openCrossSwap(mouseId, zone);
+    else if (action === 'pathology') openPathology(mouseId, zone);
     else if (action === 'view-sheet') openSyncedSheet();
   }
 
@@ -3178,8 +3411,9 @@
     return -1;
   }
 
-  function slotOfMouse(mouseId) {
+  function slotOfMouse(mouseId, role) {
     for (var i = 0; i < stationCount(); i++) {
+      if (role && roleOf_(i) !== role) continue;
       if (String(state.stationSlots[i]) === String(mouseId)) return i;
     }
     return -1;
@@ -3222,6 +3456,7 @@
       startY: event.clientY,
       card: card,
       mouseId: card.getAttribute('data-mouse-id'),
+      half: card.closest('.brain-card, .brain-queue-item') ? 'head' : 'body',
       armed: false
     };
     try { handle.setPointerCapture(event.pointerId); } catch (err) {}
@@ -3259,9 +3494,9 @@
     document.body.classList.remove('is-mouse-drag');
     clearDropOver_();
     if (!commit || !gesture.armed) return;
-    var zone = dropZoneAt_(event.clientX, event.clientY, gesture.mouseId);
+    var zone = dropZoneAt_(event.clientX, event.clientY, gesture.mouseId, gesture.half);
     if (!zone) return;
-    routeMouse_(gesture.mouseId, zone);
+    routeMouse_(gesture.mouseId, zone, gesture.half);
   }
 
   function releaseDragAttribute_() {
@@ -3279,7 +3514,7 @@
 
   function highlightDrop_(x, y) {
     clearDropOver_();
-    var zone = dropZoneAt_(x, y, dragGesture && dragGesture.mouseId);
+    var zone = dropZoneAt_(x, y, dragGesture && dragGesture.mouseId, dragGesture && dragGesture.half);
     if (!zone) return;
     var node = zone.type === 'queue'
       ? el.queueList
@@ -3293,7 +3528,7 @@
     });
   }
 
-  function dropZoneAt_(x, y, mouseId) {
+  function dropZoneAt_(x, y, mouseId, half) {
     var stack = document.elementsFromPoint(x, y);
     var i;
     for (i = 0; i < stack.length; i++) {
@@ -3311,7 +3546,7 @@
       }
       if (!zone) continue;
       // With brain stations, a slot of the other kind is not a drop target.
-      if (zoneFits_(mouseId, zone)) return zone;
+      if (zoneFits_(mouseId, zone, half)) return zone;
     }
     return null;
   }
@@ -3320,9 +3555,10 @@
     var sel = event.target && event.target.closest ? event.target.closest('.station-route') : null;
     if (!sel || !state || !sessionActive) return;
     var mouseId = sel.getAttribute('data-mouse-id');
-    if (sel.value === 'queue') routeMouse_(mouseId, { type: 'queue' });
-    else if (sel.value === 'brain-queue') routeMouse_(mouseId, { type: 'brainQueue' });
-    else routeMouse_(mouseId, { type: 'slot', index: Number(sel.value) });
+    var half = sel.closest('.brain-card, .brain-queue-item') ? 'head' : 'body';
+    if (sel.value === 'queue') routeMouse_(mouseId, { type: 'queue' }, half);
+    else if (sel.value === 'brain-queue') routeMouse_(mouseId, { type: 'brainQueue' }, half);
+    else routeMouse_(mouseId, { type: 'slot', index: Number(sel.value) }, half);
   }
 
   function queueHas_(mouseId) {
@@ -3335,15 +3571,17 @@
     });
   }
 
-  function routeMouse_(mouseId, dest) {
+  function routeMouse_(mouseId, dest, half) {
     if (!state || !dest) return false;
     var mouse = mouseById(mouseId);
     if (!mouse || mouse.status === 'done' || mouse.status === 'missing') return false;
     if (isBrainMode_()) {
-      if (stageOf_(mouse) !== 'body') return routeHead_(mouse, dest);
-      if (!zoneFits_(mouseId, dest)) return false;
+      // One mouse can be in two places: half says which one moves ('head' or 'body').
+      if (!zoneFits_(mouseId, dest, half)) return false;
+      var headZone = dest.type === 'brainQueue' || (dest.type === 'slot' && roleOf_(Number(dest.index)) === 'brain');
+      if (headZone) return routeHead_(mouse, dest);
     }
-    var fromSlot = slotOfMouse(mouseId);
+    var fromSlot = slotOfMouse(mouseId, isBrainMode_() ? 'body' : null);
     var fromQueue = fromSlot < 0 && queueHas_(mouseId);
     if (fromSlot < 0 && !fromQueue) return false;
     if (dest.type === 'queue') {
@@ -3387,15 +3625,14 @@
   /** Moves a head between the brain queue and brain stations. A body slot or the main queue is refused. */
   function routeHead_(mouse, dest) {
     var mouseId = String(mouse.id);
-    if (!zoneFits_(mouseId, dest)) return false;
-    var fromSlot = slotOfMouse(mouseId);
+    if (!zoneFits_(mouseId, dest, 'head')) return false;
+    var fromSlot = slotOfMouse(mouseId, 'brain');
     var inQueue = fromSlot < 0 && brainQueueHas_(mouseId);
     if (fromSlot < 0 && !inQueue) return false;
     if (dest.type === 'brainQueue') {
       if (fromSlot < 0) return false;
       state.stationSlots[fromSlot] = null;
       mouse.stage = 'brainWait';
-      mouse.stationIndex = null;
       takeBrainQueue_(mouseId);
       state.brainQueue.unshift(mouseId);
       persist();
@@ -3422,7 +3659,6 @@
     }
     state.stationSlots[to] = mouseId;
     mouse.stage = 'brain';
-    mouse.status = 'active';
     mouse.brainStudent = (state.stationStudents && state.stationStudents[to]) || '';
     persist();
     renderAll();
@@ -3478,76 +3714,9 @@
     state.queueOrder = queue;
   }
 
-  /**
-   * syncStationIndexes_ with brain stations: a mouse lives in the main queue, a body slot, the brain
-   * queue or a brain slot. A head that lost its brain slot goes back to the front of the brain queue.
-   */
+  /** syncStationIndexes_ with brain stations: see repairSplit_. */
   function syncSplitStations_() {
-    var seen = {};
-    var i;
-    for (i = 0; i < stationCount(); i++) {
-      var id = state.stationSlots[i] ? String(state.stationSlots[i]) : '';
-      var mouse = id ? state.miceById[id] : null;
-      var fits = !!mouse && (roleOf_(i) === 'brain') === (stageOf_(mouse) !== 'body');
-      if (!id || !mouse || seen[id] || isTerminal(mouse) || !fits) {
-        state.stationSlots[i] = null;
-        if (mouse && isTerminal(mouse)) mouse.stationIndex = null;
-        continue;
-      }
-      seen[id] = true;
-      mouse.status = 'active';
-      mouse.stationIndex = i;
-      if (roleOf_(i) === 'brain') mouse.stage = 'brain';
-      state.stationSlots[i] = id;
-    }
-    var heads = [];
-    (state.brainQueue || []).forEach(function (raw) {
-      var hid = String(raw);
-      var head = state.miceById[hid];
-      if (!head || seen[hid] || isTerminal(head) || stageOf_(head) === 'body') return;
-      head.stage = 'brainWait';
-      head.status = 'active';
-      head.stationIndex = null;
-      heads.push(hid);
-      seen[hid] = true;
-    });
-    var queue = [];
-    (state.queueOrder || []).forEach(function (raw) {
-      var qid = String(raw);
-      var queued = state.miceById[qid];
-      if (!queued || seen[qid] || stageOf_(queued) !== 'body') return;
-      if (isTerminal(queued)) {
-        queued.stationIndex = null;
-        return;
-      }
-      queued.status = 'queued';
-      queued.stationIndex = null;
-      queue.push(qid);
-      seen[qid] = true;
-    });
-    Object.keys(state.miceById || {}).forEach(function (id) {
-      if (seen[id]) return;
-      var extra = state.miceById[id];
-      if (!extra || isTerminal(extra)) {
-        if (extra) extra.stationIndex = null;
-        return;
-      }
-      extra.stationIndex = null;
-      if (extra.stage === 'brain') {
-        extra.stage = 'brainWait';
-        extra.status = 'active';
-        heads.unshift(String(id));
-      } else if (extra.stage === 'brainWait') {
-        extra.status = 'active';
-        heads.push(String(id));
-      } else {
-        extra.status = 'queued';
-        queue.push(String(id));
-      }
-      seen[id] = true;
-    });
-    state.queueOrder = queue;
-    state.brainQueue = heads;
+    repairSplit_(state);
   }
 
   function pullNextInto(slot) {
@@ -3633,16 +3802,16 @@
     renderIce();
   }
 
-  function markOrgansMissing(mouseId) {
+  function markOrgansMissing(mouseId, zone) {
     var mouse = mouseById(mouseId);
     if (!mouse) return;
-    var selected = requireSelection(mouse);
+    var selected = requireSelection(mouse, zone);
     if (!selected) return;
     selected.forEach(function (name) {
       var organ = ensureOrgan(mouse, name);
       organ.missing = !organ.missing;
     });
-    mouse.selectedOrgans = [];
+    mouse[selKey_(zone)] = [];
     persist();
     renderStations();
   }
@@ -3651,9 +3820,37 @@
   function markMissing(mouseId) {
     var mouse = mouseById(mouseId);
     if (!mouse || isTerminal(mouse)) return;
-    // With brain stations "חסר / מת" belongs to the body station; a handed-over head is not marked here.
-    if (isBrainMode_() && stageOf_(mouse) !== 'body') return;
+    if (isBrainMode_()) {
+      markMissingSplit_(mouse);
+      return;
+    }
     archiveWithUndo_(mouse, 'missing');
+  }
+
+  /**
+   * Brain stations: "חסר / מת" from the body station. A head still waiting in the brain queue leaves it
+   * (Undo puts it back); a head already taken at a brain station is not marked.
+   */
+  function markMissingSplit_(mouse) {
+    if (mouse.bodyDone) return;
+    var stage = headStage_(mouse);
+    if (stage === 'brain' || stage === 'brainDone') {
+      showToast('הראש כבר בעבודה בתחנת מוח');
+      return;
+    }
+    var restore = null;
+    if (stage === 'brainWait') {
+      var at = (state.brainQueue || []).map(String).indexOf(String(mouse.id));
+      takeBrainQueue_(mouse.id);
+      delete mouse.stage;
+      restore = function () {
+        mouse.stage = 'brainWait';
+        mouse.bodyDone = false;
+        takeBrainQueue_(mouse.id);
+        state.brainQueue.splice(at < 0 ? state.brainQueue.length : Math.min(at, state.brainQueue.length), 0, String(mouse.id));
+      };
+    }
+    archiveWithUndo_(mouse, 'missing', restore);
   }
 
   /**
@@ -3688,30 +3885,26 @@
       });
       return;
     }
-    // Brain stations: the body station hands the head over (same checks as "שמור והבא").
-    if (isBrainMode_() && stageOf_(mouse) === 'body') {
-      handOffHead_(mouse);
+    // Brain stations: "סיום גוף והבא" (same checks as "שמור והבא"); the brain may still be going.
+    if (isBrainMode_()) {
+      if (!mouse.bodyDone) finishBody_(mouse);
       return;
     }
-    if (isBrainMode_()) return;
     archiveWithUndo_(mouse, 'done');
   }
 
-  function archiveWithUndo_(mouse, status) {
+  function archiveWithUndo_(mouse, status, afterUndo) {
     var before = {
       notes: mouse.notes || '',
       selected: selectedOrgans(mouse),
       bloodTime: mouse.bloodTime || ''
     };
     if (status === 'done' && hasBloodColumn() && !mouse.bloodTime) mouse.bloodTime = 'N/A';
-    var slot = slotOfMouse(mouse.id);
-    var brainFinish = isBrainMode_() && stageOf_(mouse) === 'brain';
+    var slot = slotOfMouse(mouse.id, isBrainMode_() ? 'body' : null);
     archiveMouse(mouse, status);
     archiveGuardUntil = Date.now() + ARCHIVE_TAP_GUARD_MS;
     var pulledId = null;
-    if (slot >= 0 && brainFinish) {
-      state.stationSlots[slot] = null;
-    } else if (slot >= 0) {
+    if (slot >= 0) {
       pullNextInto(slot);
       pulledId = state.stationSlots[slot] ? String(state.stationSlots[slot]) : null;
     }
@@ -3720,8 +3913,11 @@
     var text = 'עכבר ' + iso('#' + mouse.mouseNo) + (status === 'missing' ? ' סומן חסר / מת' : ' נשמר');
     // Toast first: while its Undo is offered, renderAll() holds back the completion export.
     showToast(text, 'ביטול', function () {
-      if (brainFinish) undoBrainFinish_(mouseId, slot, before);
-      else undoArchive_(mouseId, slot, pulledId, before);
+      if (undoArchive_(mouseId, slot, pulledId, before) && afterUndo) {
+        afterUndo();
+        persist();
+        renderAll();
+      }
     });
     renderAll();
   }
@@ -3833,29 +4029,29 @@
     mouse.notes = generateNotes(mouse);
   }
 
-  function organOptions(mouse) {
+  function organOptions(mouse, zone) {
     var all = ((state.source && state.source.modalOrgans) || (state.source && state.source.chips) || []).slice();
     if (!isBrainMode_() || !mouse) return all;
-    // Brain stations: a head lists only brain parts, a body station only the other organs.
-    if (stageOf_(mouse) !== 'body') return brainChipNames_();
+    // Brain stations: the brain card lists only brain parts, the body card only the other organs.
+    if (zone === 'brain') return brainChipNames_();
     var brain = namesForChip('Brain');
     return all.filter(function (name) { return brain.indexOf(name) < 0; });
   }
 
-  function openInternalSwap(mouseId) {
+  function openInternalSwap(mouseId, zone) {
     var mouse = mouseById(mouseId);
     if (!mouse) return;
-    var selected = requireSelection(mouse);
+    var selected = requireSelection(mouse, zone);
     if (!selected) return;
     if (selected.length === 2) {
       if (!applyInternalSwap(mouse, selected[0], selected[1])) return;
-      mouse.selectedOrgans = [];
+      mouse[selKey_(zone)] = [];
       persist();
       renderStations();
       return;
     }
-    var opts = organSelectHtml(organOptions(mouse), 'organA') + organSelectHtml(organOptions(mouse), 'organB');
-    openModal('החלפה פנימית — ' + iso('#' + mouse.mouseNo), opts, { type: 'internal', mouseId: mouseId });
+    var opts = organSelectHtml(organOptions(mouse, zone), 'organA') + organSelectHtml(organOptions(mouse, zone), 'organB');
+    openModal('החלפה פנימית — ' + iso('#' + mouse.mouseNo), opts, { type: 'internal', mouseId: mouseId, zone: zone });
   }
 
   function applyInternalSwap(mouse, organA, organB) {
@@ -3867,10 +4063,10 @@
     return true;
   }
 
-  function openCrossSwap(mouseId) {
+  function openCrossSwap(mouseId, zone) {
     var mouse = mouseById(mouseId);
     if (!mouse) return;
-    var selected = requireSelection(mouse);
+    var selected = requireSelection(mouse, zone);
     if (!selected) return;
     var others = allMice().filter(function (item) { return String(item.id) !== String(mouseId); });
     var mouseOpts = others.map(function (item) {
@@ -3882,14 +4078,15 @@
     openModal('החלפה בין עכברים — ' + iso('#' + mouse.mouseNo), body, {
       type: 'cross',
       mouseId: mouseId,
-      organs: selected
+      organs: selected,
+      zone: zone
     });
   }
 
-  function openPathology(mouseId) {
+  function openPathology(mouseId, zone) {
     var mouse = mouseById(mouseId);
     if (!mouse) return;
-    var selected = requireSelection(mouse);
+    var selected = requireSelection(mouse, zone);
     if (!selected) return;
     var tags = PATHOLOGY_TAGS.map(function (tag) {
       return '<button type="button" class="tag-btn" aria-pressed="false" data-tag="' + escapeHtml(tag) + '">' + escapeHtml(tag) + '</button>';
@@ -3901,7 +4098,8 @@
     openModal('פתולוגיה / PFA — ' + iso('#' + mouse.mouseNo), body, {
       type: 'pathology',
       mouseId: mouseId,
-      organs: selected
+      organs: selected,
+      zone: zone
     });
   }
 
@@ -3962,7 +4160,7 @@
     }
     if (modalContext.type === 'internal') {
       if (!applyInternalSwap(mouse, valueOf('organA'), valueOf('organB'))) return;
-      mouse.selectedOrgans = [];
+      mouse[selKey_(modalContext.zone)] = [];
     } else if (modalContext.type === 'cross') {
       var other = mouseById(valueOf('otherMouse'));
       var tissues = modalContext.organs || [];
@@ -3974,7 +4172,7 @@
         mouse.crossSwaps.push({ tissue: tissue, otherMouseNo: String(other.mouseNo) });
         other.crossSwaps.push({ tissue: tissue, otherMouseNo: String(mouse.mouseNo) });
       });
-      mouse.selectedOrgans = [];
+      mouse[selKey_(modalContext.zone)] = [];
     } else if (modalContext.type === 'pathology') {
       var tags = [];
       el.modalBody.querySelectorAll('.tag-btn.is-on').forEach(function (btn) {
@@ -3990,7 +4188,7 @@
         mouse.pathology.push({ organ: organ, tags: tags.slice(), text: text, pfa: pfa });
         if (pfa) ensureOrgan(mouse, organ).pfa = true;
       });
-      mouse.selectedOrgans = [];
+      mouse[selKey_(modalContext.zone)] = [];
     }
     persist();
     closeModal();
@@ -4085,6 +4283,14 @@
     var mouse = mouseById(event.target.getAttribute('data-mouse-id'));
     if (!mouse) return;
     mouse.generalNotes = event.target.value;
+    // Brain stations: the same mouse can show on a body card and a brain card; keep both boxes equal.
+    if (isBrainMode_() && el.stations && el.stations.querySelectorAll) {
+      el.stations.querySelectorAll('[data-general-notes]').forEach(function (box) {
+        if (box !== event.target && box.getAttribute('data-mouse-id') === event.target.getAttribute('data-mouse-id')) {
+          box.value = event.target.value;
+        }
+      });
+    }
     if (notesTimer) clearTimeout(notesTimer);
     notesTimer = setTimeout(function () {
       notesTimer = null;
@@ -4213,8 +4419,10 @@
     opts = opts || {};
     if (!state || syncing || !tabMayWrite_()) return;
     if (!opts.auto && !opts.confirmed) {
-      var leftover = (state.queueOrder || []).length + state.stationSlots.filter(Boolean).length +
-        (state.brainQueue || []).length;
+      // Brain stations: a mouse can be in two places, so count unfinished mice, not places.
+      var leftover = isBrainMode_()
+        ? allMice().filter(function (m) { return !isTerminal(m); }).length
+        : (state.queueOrder || []).length + state.stationSlots.filter(Boolean).length;
       if (leftover) {
         askConfirm({
           title: 'יש עכברים שעוד לא הסתיימו',
@@ -4481,6 +4689,8 @@
       persist: persist,
       routeMouse: routeMouse_,
       takeHead: takeHead_,
+      sendHead: sendHead_,
+      toggleSelected: toggleSelected,
       selectFromBrainQueue: selectFromBrainQueue_,
       finishBrain: finishBrain_,
       brainStationCardHtml: brainStationCardHtml,
