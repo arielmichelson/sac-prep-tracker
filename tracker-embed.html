@@ -1922,6 +1922,7 @@
     if (Array.isArray(prev.selectedBrainOrgans)) target.selectedBrainOrgans = prev.selectedBrainOrgans.slice();
     if (Array.isArray(prev.wholeSwaps) && prev.wholeSwaps.length) target.wholeSwaps = prev.wholeSwaps.slice();
     if (prev.finishedAtMs) target.finishedAtMs = prev.finishedAtMs;
+    if (prev.synced) target.synced = prev.synced;
   }
 
   function mergeMiceIntoState(baseState, source) {
@@ -4491,6 +4492,7 @@
   }
 
   function exportFields(mouse) {
+    var out;
     var missing = [];
     var pfa = [];
     var organs = mouse.organs || {};
@@ -4507,7 +4509,7 @@
       if (item.text) bits.push(item.text);
       return item.organ + ': ' + bits.join(', ');
     }).join('; ');
-    return {
+    out = {
       mouseNo: String(mouse.mouseNo),
       sheetRow: mouse.sheetRow || null,
       student: mouse.student || '',
@@ -4534,6 +4536,50 @@
         return swapItem.a + ' with ' + swapItem.b;
       })
     };
+    var cleared = clearedSinceSync_(mouse);
+    if (Object.keys(cleared).length) out.clearIf = cleared;
+    return out;
+  }
+
+  /**
+   * Fields that the last successful sync wrote for this finished mouse and that are empty now (a blood
+   * time changed to N/A or deleted, a weight or sac time deleted), each with the value sent then. The
+   * server empties such a cell only while it still holds that value.
+   */
+  function clearedSinceSync_(mouse) {
+    var synced = mouse && mouse.synced;
+    var out = {};
+    if (!synced || !isTerminal(mouse)) return out;
+    var clock = /^\d{2}:\d{2}$/;
+    if (synced.sacTime && !String(mouse.sacTime || '').trim()) out.sacTime = synced.sacTime;
+    if (clock.test(String(synced.bloodTime || '')) && !clock.test(String(mouse.bloodTime || '').trim())) out.bloodTime = synced.bloodTime;
+    var was = synced.weights || {};
+    var now = mouse.weights || {};
+    Object.keys(was).forEach(function (key) {
+      if (String(was[key] || '').trim() && !String(now[key] == null ? '' : now[key]).trim()) out['weight:' + key] = String(was[key]);
+    });
+    return out;
+  }
+
+  /** After a successful sync: what was written for each finished mouse, to tell later what was cleared. */
+  function rememberSynced_(sent) {
+    Object.keys(sent).forEach(function (id) {
+      var mouse = mouseById(id);
+      if (mouse) mouse.synced = sent[id];
+    });
+  }
+
+  function sentValues_() {
+    var sent = {};
+    allMice().forEach(function (mouse) {
+      if (!isTerminal(mouse)) return;
+      sent[String(mouse.id)] = {
+        sacTime: mouse.sacTime || '',
+        bloodTime: mouse.bloodTime || '',
+        weights: JSON.parse(JSON.stringify(mouse.weights || {}))
+      };
+    });
+    return sent;
   }
 
   function buildPayload() {
@@ -4585,8 +4631,10 @@
     el.btnSync.disabled = true;
     renderComplete();
     var payload = buildPayload();
+    var sent = sentValues_();
     gasRun('saveSessionData', payload).then(function (result) {
       syncing = false;
+      rememberSynced_(sent);
       state.exported = true;
       state.lastSyncOk = true;
       if (result && result.fileId) state.exportFileId = result.fileId;
