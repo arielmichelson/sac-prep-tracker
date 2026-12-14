@@ -847,6 +847,64 @@
     .toast { bottom: calc(var(--tap) + 32px); }
   }
 
+  /* ---------- Finished mice (table, edit, reopen) ---------- */
+
+  .topbar-side { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
+  .btn-finished { min-height: var(--tap); }
+  .finished {
+    position: fixed;
+    inset: 0;
+    z-index: 45;
+    display: flex;
+    justify-content: center;
+    padding: 16px;
+    overflow: auto;
+    background: var(--bg);
+  }
+  .finished-card { width: min(1280px, 100%); display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+  .finished-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+  .finished-head h2 { margin: 0; font-size: 24px; font-weight: 800; color: var(--ink); }
+  .finished-head .btn { min-height: var(--tap); }
+  .fin-table-wrap {
+    max-width: 100%;
+    overflow-x: auto;
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    background: var(--card);
+  }
+  .fin-table { border-collapse: separate; border-spacing: 0; min-width: 100%; font-size: 15px; }
+  .fin-table th, .fin-table td {
+    padding: 8px 10px;
+    border-bottom: 1px solid var(--line);
+    text-align: start;
+    vertical-align: top;
+    white-space: nowrap;
+  }
+  .fin-table thead th { background: var(--well); font-weight: 800; color: var(--muted); }
+  .fin-table td.fin-notes { white-space: normal; min-width: 200px; max-width: 360px; overflow-wrap: anywhere; }
+  .fin-table .fin-sticky {
+    position: sticky;
+    inset-inline-start: 0;
+    z-index: 1;
+    background: var(--card);
+    box-shadow: inset -1px 0 0 var(--line);
+  }
+  .fin-table thead .fin-sticky { background: var(--well); z-index: 2; }
+  .fin-table tbody th.fin-sticky { display: flex; align-items: center; gap: 8px; }
+  .fin-no { font-family: var(--mono); font-size: 18px; font-weight: 800; color: var(--ink); }
+  .btn-fin { min-height: var(--tap); width: auto; padding: 0 14px; }
+  .fin-status { display: inline-block; padding: 2px 10px; border-radius: 999px; font-weight: 700; background: var(--sac-bg); color: var(--sac-dark); }
+  .fin-status.is-missing { background: var(--danger-bg); color: var(--danger); }
+  .edit-card { max-width: 820px; width: 100%; align-self: center; }
+  .fin-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+  .fin-actions .btn { min-height: var(--tap); width: auto; }
+  .fin-times { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 8px 12px; align-items: end; }
+  .fin-times input[type="text"] { min-height: var(--tap); font-family: var(--mono); font-size: 18px; }
+  .fin-ice { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; color: var(--muted); }
+  .fin-exceptions { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+  .fin-exceptions li { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 4px 8px; background: var(--well); border-radius: var(--radius-sm); }
+  .btn-select-all { min-height: var(--tap); width: auto; margin-bottom: 8px; }
+
   /* ---------- Completion ---------- */
 
   .complete {
@@ -941,7 +999,10 @@
         </div>
         <div id="expMeta" class="topbar-sub"></div>
       </div>
-      <div id="progressLabel" class="progress" aria-live="polite">0 / 0 הושלמו</div>
+      <div class="topbar-side">
+        <button type="button" id="btnFinished" class="btn btn-ghost btn-finished">עכברים שהסתיימו</button>
+        <div id="progressLabel" class="progress" aria-live="polite">0 / 0 הושלמו</div>
+      </div>
     </header>
 
     <main id="board" class="board">
@@ -987,9 +1048,20 @@
       <div id="completeSync" class="sync-badge">נשמר במחשב · ממתין לסנכרון</div>
       <div class="complete-actions">
         <button type="button" id="btnViewSheet" class="btn btn-primary" data-action="view-sheet" disabled>פתיחת הגיליון המסונכרן</button>
+        <button type="button" id="btnCompleteFinished" class="btn btn-ghost">עכברים שהסתיימו / עריכה</button>
         <button type="button" id="btnCompleteJson" class="btn btn-ghost">הורדת גיבוי JSON</button>
         <button type="button" id="btnCompleteNew" class="btn btn-ghost">התחלת סשן חדש</button>
       </div>
+    </div>
+  </div>
+
+  <div id="finishedPanel" class="finished hidden" role="dialog" aria-modal="true" aria-labelledby="finishedTitle" aria-hidden="true">
+    <div class="finished-card">
+      <header class="finished-head">
+        <h2 id="finishedTitle">עכברים שהסתיימו</h2>
+        <button type="button" id="btnFinishedClose" class="btn btn-ghost">סגירה</button>
+      </header>
+      <div id="finishedBody"></div>
     </div>
   </div>
 
@@ -1068,6 +1140,8 @@
   var toastTimer = null;
   var toastExpiresAt = 0;
   var toastCallback = null;
+  // "עכברים שהסתיימו": the table, or one finished mouse open for editing (with its pre-edit snapshot).
+  var finishedView = { open: false, editId: null, snapshot: null };
   var focusBeforeModal = null;
 
   // One tab per experiment in this browser. The stations share one computer, and two tabs
@@ -1116,6 +1190,11 @@
     btnDownloadJson: document.getElementById('btnDownloadJson'),
     btnNewSession: document.getElementById('btnNewSession'),
     completeScreen: document.getElementById('completeScreen'),
+    btnFinished: document.getElementById('btnFinished'),
+    btnCompleteFinished: document.getElementById('btnCompleteFinished'),
+    finishedPanel: document.getElementById('finishedPanel'),
+    finishedBody: document.getElementById('finishedBody'),
+    btnFinishedClose: document.getElementById('btnFinishedClose'),
     completeMetrics: document.getElementById('completeMetrics'),
     completeIce: document.getElementById('completeIce'),
     completeSync: document.getElementById('completeSync'),
@@ -1339,6 +1418,10 @@
     });
     el.app.addEventListener('click', onAppClick);
     if (el.completeScreen) el.completeScreen.addEventListener('click', onAppClick);
+    if (el.finishedPanel) el.finishedPanel.addEventListener('click', onAppClick);
+    if (el.btnFinished) el.btnFinished.addEventListener('click', openFinished_);
+    if (el.btnCompleteFinished) el.btnCompleteFinished.addEventListener('click', openFinished_);
+    if (el.btnFinishedClose) el.btnFinishedClose.addEventListener('click', closeFinished_);
     document.addEventListener('pointerdown', onDragPointerDown, { passive: false });
     document.addEventListener('pointermove', onDragPointerMove, { passive: false });
     document.addEventListener('pointerup', onDragPointerUp);
@@ -1790,6 +1873,7 @@
     if ((mouse.selectedOrgans || []).length) return true;
     if ((mouse.pathology || []).length) return true;
     if ((mouse.internalSwaps || []).length || (mouse.crossSwaps || []).length) return true;
+    if ((mouse.wholeSwaps || []).length) return true;
     var organs = mouse.organs || {};
     var name;
     for (name in organs) {
@@ -1836,6 +1920,8 @@
     if (prev.brainStudent) target.brainStudent = prev.brainStudent;
     if (typeof prev.bodyDone === 'boolean') target.bodyDone = prev.bodyDone;
     if (Array.isArray(prev.selectedBrainOrgans)) target.selectedBrainOrgans = prev.selectedBrainOrgans.slice();
+    if (Array.isArray(prev.wholeSwaps) && prev.wholeSwaps.length) target.wholeSwaps = prev.wholeSwaps.slice();
+    if (prev.finishedAtMs) target.finishedAtMs = prev.finishedAtMs;
   }
 
   function mergeMiceIntoState(baseState, source) {
@@ -2177,7 +2263,9 @@
   }
 
   function zoneOf_(node) {
-    return node && node.closest && node.closest('.brain-card') ? 'brain' : 'body';
+    if (!node || !node.closest) return 'body';
+    if (node.closest('.brain-card')) return 'brain';
+    return node.closest('.edit-card') ? 'edit' : 'body';
   }
 
   function slotsWithRole_(role) {
@@ -2828,6 +2916,7 @@
     renderQueue();
     renderBrainQueue_();
     renderComplete();
+    renderFinished_();
     maybeCompletionSync_();
   }
 
@@ -3100,6 +3189,7 @@
         if (swapItem.tissue === organName) swap = true;
       });
     });
+    if ((mouse.wholeSwaps || []).some(function (item) { return wholeCovers_(item.scope, name); })) swap = true;
     return {
       missing: missing,
       path: path,
@@ -3184,7 +3274,7 @@
       '<div class="station-tools">' +
       '<button type="button" class="btn btn-tool" data-action="mark-missing" data-mouse-id="' + id + '"' + toolDis + '>איבר חסר</button>' +
       '<button type="button" class="btn btn-tool" data-action="swap-internal" data-mouse-id="' + id + '"' + toolDis + '>החלפה פנימית</button>' +
-      '<button type="button" class="btn btn-tool" data-action="swap-cross" data-mouse-id="' + id + '"' + toolDis + '>החלפה בין עכברים</button>' +
+      '<button type="button" class="btn btn-tool" data-action="swap-cross" data-mouse-id="' + id + '">החלפה בין עכברים</button>' +
       '<button type="button" class="btn btn-tool" data-action="pathology" data-mouse-id="' + id + '"' + toolDis + '>פתולוגיה / PFA</button>' +
       '</div>' +
       '</section>' +
@@ -3260,7 +3350,7 @@
       '<div class="station-tools">' +
       '<button type="button" class="btn btn-tool" data-action="mark-missing" data-mouse-id="' + id + '"' + toolDis + '>איבר חסר</button>' +
       '<button type="button" class="btn btn-tool" data-action="swap-internal" data-mouse-id="' + id + '"' + toolDis + '>החלפה פנימית</button>' +
-      '<button type="button" class="btn btn-tool" data-action="swap-cross" data-mouse-id="' + id + '"' + toolDis + '>החלפה בין עכברים</button>' +
+      '<button type="button" class="btn btn-tool" data-action="swap-cross" data-mouse-id="' + id + '">החלפה בין עכברים</button>' +
       '<button type="button" class="btn btn-tool" data-action="pathology" data-mouse-id="' + id + '"' + toolDis + '>פתולוגיה / PFA</button>' +
       '</div>' +
       '</section>' +
@@ -3363,6 +3453,7 @@
     else mouse[key].push(organ);
     persist();
     renderStations();
+    renderFinished_();
   }
 
   function selectedOrgans(mouse, zone) {
@@ -3402,6 +3493,13 @@
     else if (action === 'swap-cross') openCrossSwap(mouseId, zone);
     else if (action === 'pathology') openPathology(mouseId, zone);
     else if (action === 'view-sheet') openSyncedSheet();
+    else if (action === 'fin-edit') openFinishedEdit_(mouseId);
+    else if (action === 'fin-save') saveFinishedEdit_();
+    else if (action === 'fin-cancel') cancelFinishedEdit_();
+    else if (action === 'fin-reopen') askReopen_(mouseId);
+    else if (action === 'fin-ice-undo') setIceDismissed_(mouseId, false);
+    else if (action === 'fin-ice-done') setIceDismissed_(mouseId, true);
+    else if (action === 'fin-remove') removeException_(mouseId, btn.getAttribute('data-kind'), btn.getAttribute('data-key'));
   }
 
   function firstEmptySlot(role) {
@@ -3814,6 +3912,7 @@
     mouse[selKey_(zone)] = [];
     persist();
     renderStations();
+    renderFinished_();
   }
 
   /** "Missing / Dead" acts at once (no dialog mid-dissection); a 5-second Undo toast covers a mis-tap. */
@@ -4024,6 +4123,7 @@
   }
 
   function archiveMouse(mouse, status) {
+    mouse.finishedAtMs = Date.now();
     mouse.status = status;
     mouse.selectedOrgans = [];
     mouse.notes = generateNotes(mouse);
@@ -4031,7 +4131,7 @@
 
   function organOptions(mouse, zone) {
     var all = ((state.source && state.source.modalOrgans) || (state.source && state.source.chips) || []).slice();
-    if (!isBrainMode_() || !mouse) return all;
+    if (!isBrainMode_() || !mouse || zone === 'edit') return all;
     // Brain stations: the brain card lists only brain parts, the body card only the other organs.
     if (zone === 'brain') return brainChipNames_();
     var brain = namesForChip('Brain');
@@ -4048,6 +4148,7 @@
       mouse[selKey_(zone)] = [];
       persist();
       renderStations();
+      renderFinished_();
       return;
     }
     var opts = organSelectHtml(organOptions(mouse, zone), 'organA') + organSelectHtml(organOptions(mouse, zone), 'organB');
@@ -4066,21 +4167,50 @@
   function openCrossSwap(mouseId, zone) {
     var mouse = mouseById(mouseId);
     if (!mouse) return;
-    var selected = requireSelection(mouse, zone);
-    if (!selected) return;
+    // Opens without a selection too: "סמן הכל" covers the whole mouse.
+    var selected = selectedOrgans(mouse, zone);
     var others = allMice().filter(function (item) { return String(item.id) !== String(mouseId); });
     var mouseOpts = others.map(function (item) {
       return '<option value="' + escapeHtml(item.id) + '">' + escapeHtml(iso('#' + item.mouseNo +
         (item.tag ? ' ' + item.tag : ''))) + '</option>';
     }).join('');
-    var body = '<p class="field">רקמות: ' + selected.map(organHtml).join(', ') + '</p>' +
+    var all = zoneChipNames_(zone);
+    var whole = all.length > 0 && all.every(function (name) { return selected.indexOf(name) >= 0; });
+    var body = '<p class="field" id="crossTissues">' + crossTissuesHtml_(whole ? all : selected, whole) + '</p>' +
+      '<button type="button" class="btn btn-ghost btn-select-all" id="crossSelectAll" aria-pressed="' + (whole ? 'true' : 'false') + '">' +
+      (whole ? 'בטל סימון הכל' : 'סמן הכל') + '</button>' +
       '<label class="field">העכבר השני<select id="otherMouse">' + mouseOpts + '</select></label>';
     openModal('החלפה בין עכברים — ' + iso('#' + mouse.mouseNo), body, {
       type: 'cross',
       mouseId: mouseId,
-      organs: selected,
+      organs: whole ? all : selected,
+      picked: selected,
+      all: all,
+      whole: whole,
       zone: zone
     });
+    var btn = el.modalBody.querySelector ? el.modalBody.querySelector('#crossSelectAll') : null;
+    if (btn) btn.addEventListener('click', crossSelectAll_);
+  }
+
+  function crossTissuesHtml_(names, whole) {
+    if (!names.length) return 'לא סומנו רקמות. הקישו "סמן הכל" לכל הרקמות של העכבר, או סגרו וסמנו רקמות בכרטיס.';
+    if (whole) return 'כל הרקמות של העכבר (' + ltr(String(names.length)) + '): ' + names.map(organHtml).join(', ');
+    return 'רקמות: ' + names.map(organHtml).join(', ');
+  }
+
+  /** "סמן הכל" in the cross-swap dialog: every tissue of this card; a second tap goes back to the chips picked. */
+  function crossSelectAll_() {
+    if (!modalContext || modalContext.type !== 'cross') return;
+    modalContext.whole = !modalContext.whole;
+    modalContext.organs = modalContext.whole ? modalContext.all.slice() : modalContext.picked.slice();
+    var line = document.getElementById('crossTissues');
+    if (line) line.innerHTML = crossTissuesHtml_(modalContext.organs, modalContext.whole);
+    var btn = document.getElementById('crossSelectAll');
+    if (btn) {
+      btn.textContent = modalContext.whole ? 'בטל סימון הכל' : 'סמן הכל';
+      btn.setAttribute('aria-pressed', modalContext.whole ? 'true' : 'false');
+    }
   }
 
   function openPathology(mouseId, zone) {
@@ -4164,8 +4294,20 @@
     } else if (modalContext.type === 'cross') {
       var other = mouseById(valueOf('otherMouse'));
       var tissues = modalContext.organs || [];
-      if (!other || !tissues.length) {
+      if (!tissues.length) {
+        el.syncStatus.textContent = 'סמנו רקמות, או הקישו "סמן הכל".';
+        return;
+      }
+      if (!other) {
         el.syncStatus.textContent = 'בחרו עכבר אחר.';
+        return;
+      }
+      if (modalContext.whole) {
+        // Every tissue: one whole-mouse note on each mouse; no data moves between the rows.
+        var scope = wholeScope_(modalContext.zone);
+        mouse[selKey_(modalContext.zone)] = [];
+        closeModal();
+        recordWholeSwap_(mouse, other, scope);
         return;
       }
       tissues.forEach(function (tissue) {
@@ -4332,6 +4474,9 @@
     (mouse.crossSwaps || []).forEach(function (swapItem) {
       parts.push(displayOrgan(swapItem.tissue) + ': Cross swap with #' + swapItem.otherMouseNo);
     });
+    wholeSwapGroups_(mouse).forEach(function (group) {
+      parts.push(wholeSwapEnglish_(group.scope) + ' swapped with #' + group.otherMouseNo);
+    });
     return parts;
   }
 
@@ -4382,7 +4527,9 @@
       pathologyText: pathologyText,
       crossSwaps: (mouse.crossSwaps || []).map(function (swapItem) {
         return swapItem.tissue + ' with #' + swapItem.otherMouseNo;
-      }),
+      }).concat(wholeSwapGroups_(mouse).map(function (group) {
+        return wholeSwapEnglish_(group.scope) + ' with #' + group.otherMouseNo;
+      })),
       internalSwaps: (mouse.internalSwaps || []).map(function (swapItem) {
         return swapItem.a + ' with ' + swapItem.b;
       })
@@ -4461,6 +4608,582 @@
       renderComplete();
       if (!opts.auto) downloadJsonBackup();
     });
+  }
+
+  // ---------- Whole-mouse swap ----------
+
+  /** The chips of one card: the whole-mouse swap covers exactly these. */
+  function zoneChipNames_(zone) {
+    var chips = (state.source && state.source.chips) || [];
+    if (zone === 'brain') return brainChipNames_();
+    if (zone === 'edit') return editChipNames_();
+    if (isBrainMode_()) return chips.filter(function (name) { return name !== 'Brain'; });
+    return chips.slice();
+  }
+
+  /** Brain stations: a swap from the body card covers the body, from the brain card the brain parts. */
+  function wholeScope_(zone) {
+    if (!isBrainMode_() || zone === 'edit') return 'all';
+    return zone === 'brain' ? 'brain' : 'body';
+  }
+
+  function isBrainName_(name) {
+    if (name === 'Brain') return true;
+    if (namesForChip('Brain').indexOf(name) >= 0) return true;
+    return isBrainMode_() && brainChipNames_().indexOf(name) >= 0;
+  }
+
+  function wholeCovers_(scope, name) {
+    if (scope === 'brain') return isBrainName_(name);
+    if (scope === 'body') return !isBrainName_(name);
+    return true;
+  }
+
+  /** One entry per other mouse; a body swap and a brain swap with the same mouse read as all samples. */
+  function wholeSwapGroups_(mouse) {
+    var byNo = {};
+    var order = [];
+    (mouse.wholeSwaps || []).forEach(function (item) {
+      var no = String(item.otherMouseNo);
+      if (!byNo[no]) {
+        byNo[no] = {};
+        order.push(no);
+      }
+      byNo[no][item.scope || 'all'] = true;
+    });
+    return order.map(function (no) {
+      var scopes = byNo[no];
+      var scope = scopes.all || (scopes.body && scopes.brain) ? 'all' : (scopes.body ? 'body' : 'brain');
+      return { otherMouseNo: no, scope: scope };
+    });
+  }
+
+  function wholeSwapEnglish_(scope) {
+    if (scope === 'body') return 'All body samples';
+    if (scope === 'brain') return 'All brain samples';
+    return 'All samples';
+  }
+
+  function wholeSwapHebrew_(scope) {
+    if (scope === 'body') return 'כל דגימות הגוף';
+    if (scope === 'brain') return 'כל דגימות המוח';
+    return 'כל הדגימות';
+  }
+
+  function mouseByNo_(no) {
+    return allMice().filter(function (m) { return String(m.mouseNo) === String(no); })[0] || null;
+  }
+
+  function refreshTerminalNotes_() {
+    allMice().forEach(function (m) {
+      if (isTerminal(m)) m.notes = generateNotes(m);
+    });
+  }
+
+  function dropWholeSwap_(mouse, otherNo, scope) {
+    if (!mouse || !mouse.wholeSwaps) return;
+    mouse.wholeSwaps = mouse.wholeSwaps.filter(function (item) {
+      return !(String(item.otherMouseNo) === String(otherNo) && (item.scope || 'all') === scope);
+    });
+    if (!mouse.wholeSwaps.length) delete mouse.wholeSwaps;
+  }
+
+  /** The same note on both mice ("All samples swapped with #5" on #3, "... with #3" on #5). */
+  function recordWholeSwap_(mouse, other, scope) {
+    if (!mouse || !other || String(mouse.id) === String(other.id)) return false;
+    var exists = (mouse.wholeSwaps || []).some(function (item) {
+      return String(item.otherMouseNo) === String(other.mouseNo) && (item.scope || 'all') === scope;
+    });
+    if (!exists) {
+      if (!Array.isArray(mouse.wholeSwaps)) mouse.wholeSwaps = [];
+      if (!Array.isArray(other.wholeSwaps)) other.wholeSwaps = [];
+      mouse.wholeSwaps.push({ otherMouseNo: String(other.mouseNo), scope: scope });
+      other.wholeSwaps.push({ otherMouseNo: String(mouse.mouseNo), scope: scope });
+    }
+    refreshTerminalNotes_();
+    persist();
+    var mouseId = String(mouse.id);
+    var otherId = String(other.id);
+    showToast(wholeSwapHebrew_(scope) + ' של ' + iso('#' + mouse.mouseNo) + ' סומנו כהחלפה עם ' + iso('#' + other.mouseNo),
+      'ביטול', function () {
+        if (exists) return;
+        var a = mouseById(mouseId);
+        var b = mouseById(otherId);
+        dropWholeSwap_(a, b && b.mouseNo, scope);
+        dropWholeSwap_(b, a && a.mouseNo, scope);
+        refreshTerminalNotes_();
+        persist();
+        renderAll();
+      });
+    renderAll();
+    return true;
+  }
+
+  // ---------- Finished mice: table, edit, reopen ----------
+
+  function openFinished_() {
+    if (!state) return;
+    finishedView.open = true;
+    finishedView.editId = null;
+    finishedView.snapshot = null;
+    if (el.finishedPanel) {
+      el.finishedPanel.classList.remove('hidden');
+      el.finishedPanel.setAttribute('aria-hidden', 'false');
+    }
+    renderFinished_(true);
+  }
+
+  function closeFinished_() {
+    if (finishedView.editId) cancelFinishedEdit_();
+    finishedView.open = false;
+    finishedView.editId = null;
+    if (el.finishedPanel) {
+      el.finishedPanel.classList.add('hidden');
+      el.finishedPanel.setAttribute('aria-hidden', 'true');
+    }
+    if (el.finishedBody) el.finishedBody.innerHTML = '';
+  }
+
+  /** Newest first; mice finished before this version (no time kept) go last, by sacrifice time. */
+  function finishedMice_() {
+    return allMice().filter(isTerminal).sort(function (a, b) {
+      var ta = Number(a.finishedAtMs) || 0;
+      var tb = Number(b.finishedAtMs) || 0;
+      if (ta !== tb) return tb - ta;
+      return String(b.sacTime || '').localeCompare(String(a.sacTime || ''));
+    });
+  }
+
+  function cell_(text, cls) {
+    var value = String(text == null ? '' : text).trim();
+    return '<td' + (cls ? ' class="' + cls + '"' : '') + '>' + (value ? '<bdi dir="auto">' + escapeHtml(value) + '</bdi>' : '—') + '</td>';
+  }
+
+  function swapsText_(mouse) {
+    var out = [];
+    (mouse.internalSwaps || []).forEach(function (item) { out.push(item.a + ' ↔ ' + item.b); });
+    (mouse.crossSwaps || []).forEach(function (item) { out.push(item.tissue + ' ↔ #' + item.otherMouseNo); });
+    wholeSwapGroups_(mouse).forEach(function (group) { out.push(wholeSwapHebrew_(group.scope) + ' ↔ #' + group.otherMouseNo); });
+    return out.join('; ');
+  }
+
+  function pathologyText_(mouse) {
+    var fields = exportFields(mouse);
+    var out = [];
+    if (fields.pathologyText) out.push(fields.pathologyText);
+    if (fields.pfaOrgans.length) out.push('PFA: ' + fields.pfaOrgans.join(', '));
+    return out.join('; ');
+  }
+
+  function finishedTableHtml_() {
+    var mice = finishedMice_();
+    if (!mice.length) return '<p class="muted">עוד אין עכברים שהסתיימו.</p>';
+    var fields = (state.source && state.source.weightFields) || [];
+    var brain = isBrainMode_();
+    var head = '<th scope="col" class="fin-sticky">עכבר</th><th scope="col">סימון אוזן / PyRAT</th><th scope="col">סטטוס</th>' +
+      '<th scope="col">' + (brain ? 'מבצע/ת (גוף)' : 'מבצע/ת') + '</th>' +
+      (brain ? '<th scope="col">מבצע/ת (מוח)</th>' : '') +
+      '<th scope="col">הקרבה</th>' + (hasBloodColumn() ? '<th scope="col">דם</th>' : '') +
+      fields.map(function (field) { return '<th scope="col"><bdi dir="auto">' + escapeHtml(field.label) + '</bdi></th>'; }).join('') +
+      '<th scope="col">איברים חסרים</th><th scope="col">החלפות</th><th scope="col">פתולוגיה / PFA</th><th scope="col">הערות כלליות</th>';
+    var rows = mice.map(function (mouse) {
+      var id = escapeHtml(mouse.id);
+      var ids = [mouse.tag, mouse.pyrat].filter(function (x) { return String(x || '').trim(); }).join(' / ');
+      return '<tr data-mouse-id="' + id + '">' +
+        '<th scope="row" class="fin-sticky"><span class="fin-no">' + ltr('#' + mouse.mouseNo) + '</span>' +
+        '<button type="button" class="btn btn-ghost btn-fin" data-action="fin-edit" data-mouse-id="' + id + '">עריכה</button></th>' +
+        cell_(ids) +
+        '<td><span class="fin-status is-' + escapeHtml(mouse.status) + '">' + (mouse.status === 'missing' ? 'חסר / מת' : 'הושלם') + '</span></td>' +
+        cell_(mouse.student) + (brain ? cell_(mouse.brainStudent) : '') +
+        cell_(mouse.sacTime) + (hasBloodColumn() ? cell_(mouse.bloodTime) : '') +
+        fields.map(function (field) { return cell_((mouse.weights || {})[field.key]); }).join('') +
+        cell_(exportFields(mouse).missingOrgans.join(', ')) + cell_(swapsText_(mouse)) + cell_(pathologyText_(mouse)) +
+        cell_(mouse.generalNotes, 'fin-notes') +
+        '</tr>';
+    }).join('');
+    return '<p class="muted">' + ltr(String(mice.length)) + ' עכברים. הקישו "עריכה" כדי לתקן או להחזיר עכבר לתחנה.</p>' +
+      '<div class="fin-table-wrap"><table class="fin-table"><thead><tr>' + head + '</tr></thead><tbody>' + rows + '</tbody></table></div>';
+  }
+
+  function editChipNames_() {
+    var chips = (state.source && state.source.chips) || [];
+    if (!isBrainMode_()) return chips.slice();
+    return chips.filter(function (name) { return name !== 'Brain'; }).concat(brainChipNames_());
+  }
+
+  function iceTimerOf_(mouseId) {
+    return (state.iceTimers || []).filter(function (timer) { return String(timer.mouseId) === String(mouseId); })[0] || null;
+  }
+
+  /** Every recorded exception, each with "הסר". */
+  function exceptionListHtml_(mouse) {
+    var id = escapeHtml(mouse.id);
+    var items = [];
+    function item(text, kind, key) {
+      items.push('<li><bdi dir="auto">' + escapeHtml(text) + '</bdi><button type="button" class="btn btn-ghost btn-fin" data-action="fin-remove" data-mouse-id="' +
+        id + '" data-kind="' + kind + '" data-key="' + escapeHtml(String(key)) + '">הסר</button></li>');
+    }
+    Object.keys(mouse.organs || {}).forEach(function (name) {
+      var organ = readOrgan(mouse, name);
+      if (organ.missing) item(name + ': חסר', 'missing', name);
+      if (organ.pfa && !hasPathology(mouse, name)) item(name + ': PFA', 'pfa', name);
+    });
+    (mouse.pathology || []).forEach(function (entry, i) {
+      var bits = (entry.tags || []).slice();
+      if (entry.text) bits.push(entry.text);
+      item(entry.organ + ': פתולוגיה' + (bits.length ? ' (' + bits.join(', ') + ')' : '') + (entry.pfa ? ', PFA' : ''), 'path', i);
+    });
+    (mouse.internalSwaps || []).forEach(function (entry, i) { item(entry.a + ' ↔ ' + entry.b, 'internal', i); });
+    (mouse.crossSwaps || []).forEach(function (entry, i) { item(entry.tissue + ' ↔ #' + entry.otherMouseNo, 'cross', i); });
+    (mouse.wholeSwaps || []).forEach(function (entry, i) {
+      item(wholeSwapHebrew_(entry.scope || 'all') + ' ↔ #' + entry.otherMouseNo, 'whole', i);
+    });
+    if (!items.length) return '<p class="muted">אין חריגות רשומות.</p>';
+    return '<ul class="fin-exceptions">' + items.join('') + '</ul>';
+  }
+
+  function editViewHtml_(mouse) {
+    var id = escapeHtml(mouse.id);
+    var anyDot = false;
+    var chips = editChipNames_().map(function (name) {
+      var vis = chipVisual(mouse, name, 'edit');
+      var cls = 'chip';
+      if (vis.selected) cls += ' is-selected';
+      if (vis.missing) cls += ' is-missing';
+      if (vis.path) cls += ' is-path';
+      if (vis.swap) cls += ' is-swap';
+      var dots = '';
+      if (vis.missing) dots += '<i class="dot dot-missing" aria-hidden="true"></i>';
+      if (vis.path) dots += '<i class="dot dot-path" aria-hidden="true"></i>';
+      if (vis.swap) dots += '<i class="dot dot-swap" aria-hidden="true"></i>';
+      if (dots) anyDot = true;
+      return '<button type="button" class="' + cls + '" aria-pressed="' + (vis.selected ? 'true' : 'false') +
+        '" data-chip="' + escapeHtml(name) + '" data-mouse-id="' + id + '"><span class="chip-name" dir="' + organNameDir(name) + '">' +
+        escapeHtml(name) + '</span>' + (dots ? '<span class="dots">' + dots + '</span>' : '') + '</button>';
+    }).join('');
+    var legend = anyDot
+      ? '<div class="legend"><span><i class="dot dot-missing"></i>חסר</span>' +
+        '<span><i class="dot dot-path"></i>פתולוגיה / PFA</span><span><i class="dot dot-swap"></i>החלפה</span></div>'
+      : '';
+    var toolDis = (mouse.selectedOrgans || []).length ? '' : ' disabled';
+    var blood = '';
+    if (hasBloodColumn()) {
+      var na = mouse.bloodTime === 'N/A';
+      blood = '<label class="field">שעת לקיחת דם<input type="text" inputmode="numeric" autocomplete="off" placeholder="HH:MM" dir="ltr" data-edit-field="bloodTime" data-mouse-id="' +
+        id + '" value="' + escapeHtml(na ? '' : (mouse.bloodTime || '')) + '"' + (na ? ' disabled' : '') + '></label>' +
+        '<label class="check"><input type="checkbox" data-edit-blood-na="1" data-mouse-id="' + id + '"' + (na ? ' checked' : '') + '> לא נלקח דם (N/A)</label>';
+      var timer = iceTimerOf_(mouse.id);
+      if (timer) {
+        blood += timer.dismissed
+          ? '<div class="fin-ice"><span>הדם סומן "הועבר לקרח".</span><button type="button" class="btn btn-ghost btn-fin" data-action="fin-ice-undo" data-mouse-id="' + id + '">ביטול "הועבר לקרח"</button></div>'
+          : '<div class="fin-ice"><span>הדם עדיין בטיימר לקרח.</span><button type="button" class="btn btn-ghost btn-fin" data-action="fin-ice-done" data-mouse-id="' + id + '">הועבר לקרח</button></div>';
+      }
+    }
+    var status = mouse.status === 'missing' ? 'חסר / מת' : 'הושלם';
+    return '<article class="station-card edit-card" data-mouse-id="' + id + '">' +
+      '<header class="station-id"><div class="station-id-top"><span class="station-no">' + ltr('#' + mouse.mouseNo) + '</span>' +
+      '<span class="fin-status is-' + escapeHtml(mouse.status) + '">' + status + '</span></div>' +
+      '<div class="station-facts">' + factHtml('כלוב', mouse.cage) + factHtml('סימון אוזן', mouse.tag) + factHtml('PyRAT ID', mouse.pyrat) + '</div></header>' +
+      '<div class="fin-actions">' +
+      '<button type="button" class="btn btn-primary" data-action="fin-save" data-mouse-id="' + id + '">שמירת השינויים</button>' +
+      '<button type="button" class="btn btn-ghost" data-action="fin-cancel" data-mouse-id="' + id + '">ביטול</button>' +
+      '<button type="button" class="btn btn-ghost" data-action="fin-reopen" data-mouse-id="' + id + '">החזר לתחנה</button></div>' +
+      '<section class="fin-times" aria-label="זמנים">' +
+      '<label class="field">שעת הקרבה<input type="text" inputmode="numeric" autocomplete="off" placeholder="HH:MM" dir="ltr" data-edit-field="sacTime" data-mouse-id="' +
+      id + '" value="' + escapeHtml(mouse.sacTime || '') + '"></label>' + blood + '</section>' +
+      weightFieldsHtml(mouse) +
+      '<section class="anatomy" aria-label="חריגות באיברים"><h3>חריגות באיברים</h3>' +
+      '<div class="chip-grid">' + chips + '</div>' + legend +
+      '<div class="station-tools">' +
+      '<button type="button" class="btn btn-tool" data-action="mark-missing" data-mouse-id="' + id + '"' + toolDis + '>איבר חסר</button>' +
+      '<button type="button" class="btn btn-tool" data-action="swap-internal" data-mouse-id="' + id + '"' + toolDis + '>החלפה פנימית</button>' +
+      '<button type="button" class="btn btn-tool" data-action="swap-cross" data-mouse-id="' + id + '">החלפה בין עכברים</button>' +
+      '<button type="button" class="btn btn-tool" data-action="pathology" data-mouse-id="' + id + '"' + toolDis + '>פתולוגיה / PFA</button>' +
+      '</div><h3>רשום כרגע</h3>' + exceptionListHtml_(mouse) + '</section>' +
+      '<label class="mouse-notes"><span class="label">הערות כלליות</span>' +
+      '<textarea data-general-notes="1" data-mouse-id="' + id + '">' + escapeHtml(mouse.generalNotes || '') + '</textarea></label>' +
+      '</article>';
+  }
+
+  /**
+   * Redraws the panel. renderAll calls it too, but never while someone is typing in it (a timer or a
+   * toast expiry would otherwise wipe the field being edited).
+   */
+  function renderFinished_(force) {
+    if (!finishedView.open || !el.finishedBody || !state) return;
+    var active = document.activeElement;
+    if (!force && active && el.finishedPanel && el.finishedPanel.contains && el.finishedPanel.contains(active) &&
+        /^(INPUT|TEXTAREA)$/.test(active.tagName || '')) return;
+    var mouse = finishedView.editId ? mouseById(finishedView.editId) : null;
+    if (finishedView.editId && !mouse) finishedView.editId = null;
+    el.finishedBody.innerHTML = mouse ? editViewHtml_(mouse) : finishedTableHtml_();
+    var root = el.finishedBody;
+    if (!root.querySelectorAll) return;
+    root.querySelectorAll('.chip').forEach(function (chip) { chip.addEventListener('click', onChipClick); });
+    root.querySelectorAll('[data-weight-key]').forEach(function (input) { input.addEventListener('input', onWeightInput); });
+    root.querySelectorAll('[data-general-notes]').forEach(function (input) { input.addEventListener('input', onNotesInput); });
+    root.querySelectorAll('[data-edit-field]').forEach(function (input) { input.addEventListener('input', onEditField_); });
+    root.querySelectorAll('[data-edit-blood-na]').forEach(function (box) { box.addEventListener('change', onEditBloodNa_); });
+  }
+
+  function editSnapshot_(mouse) {
+    var swaps = {};
+    allMice().forEach(function (m) {
+      swaps[m.id] = JSON.stringify({ crossSwaps: m.crossSwaps || [], wholeSwaps: m.wholeSwaps || null, notes: m.notes || '' });
+    });
+    return { id: String(mouse.id), mouse: JSON.stringify(mouse), swaps: swaps, ice: JSON.stringify(state.iceTimers || []) };
+  }
+
+  function restoreSnapshot_(snap) {
+    if (!snap || !state) return;
+    state.miceById[snap.id] = JSON.parse(snap.mouse);
+    Object.keys(snap.swaps).forEach(function (mid) {
+      var m = state.miceById[mid];
+      if (!m || mid === snap.id) return;
+      var saved = JSON.parse(snap.swaps[mid]);
+      m.crossSwaps = saved.crossSwaps;
+      if (saved.wholeSwaps) m.wholeSwaps = saved.wholeSwaps;
+      else delete m.wholeSwaps;
+      m.notes = saved.notes;
+    });
+    state.iceTimers = JSON.parse(snap.ice);
+  }
+
+  function openFinishedEdit_(mouseId) {
+    var mouse = mouseById(mouseId);
+    if (!mouse || !isTerminal(mouse)) return;
+    if (!finishedView.open) openFinished_();
+    finishedView.editId = String(mouse.id);
+    finishedView.snapshot = editSnapshot_(mouse);
+    mouse.selectedOrgans = [];
+    renderFinished_(true);
+  }
+
+  function onEditField_(event) {
+    var mouse = mouseById(event.target.getAttribute('data-mouse-id'));
+    var field = event.target.getAttribute('data-edit-field');
+    if (!mouse || (field !== 'sacTime' && field !== 'bloodTime')) return;
+    mouse[field] = String(event.target.value || '').trim();
+  }
+
+  function onEditBloodNa_(event) {
+    var mouse = mouseById(event.target.getAttribute('data-mouse-id'));
+    if (!mouse) return;
+    mouse.bloodTime = event.target.checked ? 'N/A' : '';
+    renderFinished_(true);
+  }
+
+  function setIceDismissed_(mouseId, dismissed) {
+    var timer = iceTimerOf_(mouseId);
+    if (!timer) return;
+    timer.dismissed = !!dismissed;
+    persist();
+    renderAll();
+    renderFinished_(true);
+  }
+
+  /** "H:MM" or "HH:MM" → "HH:MM"; '' stays ''; anything else is null (invalid). */
+  function normalizeClock_(text) {
+    var value = String(text || '').trim();
+    if (!value) return '';
+    var match = /^(\d{1,2}):(\d{2})$/.exec(value);
+    if (!match || Number(match[1]) > 23 || Number(match[2]) > 59) return null;
+    return (match[1].length === 1 ? '0' : '') + match[1] + ':' + match[2];
+  }
+
+  /** Checks the open edit; on a problem shows it and returns false. */
+  function applyFinishedEdit_(mouse) {
+    var badWeight = invalidWeightLabel_(mouse);
+    if (badWeight) {
+      askConfirm({ title: 'משקל לא תקין', html: 'השדה ' + ltr(badWeight) + ' לא מכיל מספר תקין.', ok: 'חזרה לעריכה' });
+      return false;
+    }
+    var sac = normalizeClock_(mouse.sacTime);
+    if (sac === null || (mouse.status === 'done' && !sac)) {
+      askConfirm({ title: 'שעת הקרבה לא תקינה', html: 'כותבים שעה בצורה ' + ltr('HH:MM') + ', למשל ' + ltr('09:45') + '.', ok: 'חזרה לעריכה' });
+      return false;
+    }
+    var blood = mouse.bloodTime === 'N/A' ? 'N/A' : normalizeClock_(mouse.bloodTime);
+    if (blood === null) {
+      askConfirm({ title: 'שעת דם לא תקינה', html: 'כותבים שעה בצורה ' + ltr('HH:MM') + ', או מסמנים "לא נלקח דם".', ok: 'חזרה לעריכה' });
+      return false;
+    }
+    mouse.sacTime = sac;
+    mouse.bloodTime = blood;
+    mouse.selectedOrgans = [];
+    refreshTerminalNotes_();
+    return true;
+  }
+
+  function syncHint_() {
+    if (state && state.exported) el.syncStatus.textContent = 'השינויים יעודכנו בגיליון בסנכרון הבא ("סנכרון וייצוא").';
+  }
+
+  /** Keeps the status, regenerates notes, persists; Undo puts the mouse back as it was before the edit. */
+  function saveFinishedEdit_() {
+    var mouse = finishedView.editId ? mouseById(finishedView.editId) : null;
+    if (!mouse || !applyFinishedEdit_(mouse)) return false;
+    var snap = finishedView.snapshot;
+    finishedView.editId = null;
+    finishedView.snapshot = null;
+    persist();
+    syncHint_();
+    var mouseId = String(mouse.id);
+    showToast('עכבר ' + iso('#' + mouse.mouseNo) + ' עודכן', 'ביטול', function () {
+      var current = mouseById(mouseId);
+      if (!current || !isTerminal(current)) return;
+      restoreSnapshot_(snap);
+      persist();
+      renderAll();
+    });
+    renderAll();
+    renderFinished_(true);
+    return true;
+  }
+
+  function cancelFinishedEdit_() {
+    if (!finishedView.editId) return;
+    restoreSnapshot_(finishedView.snapshot);
+    finishedView.editId = null;
+    finishedView.snapshot = null;
+    persist();
+    renderAll();
+    renderFinished_(true);
+  }
+
+  function removeException_(mouseId, kind, key) {
+    var mouse = mouseById(mouseId);
+    if (!mouse) return;
+    var i = Number(key);
+    if (kind === 'missing' && mouse.organs && mouse.organs[key]) mouse.organs[key].missing = false;
+    else if (kind === 'pfa' && mouse.organs && mouse.organs[key]) mouse.organs[key].pfa = false;
+    else if (kind === 'path') {
+      var entry = (mouse.pathology || [])[i];
+      if (entry) {
+        mouse.pathology.splice(i, 1);
+        if (entry.pfa && !(mouse.pathology || []).some(function (p) { return p.organ === entry.organ && p.pfa; }) && mouse.organs && mouse.organs[entry.organ]) {
+          mouse.organs[entry.organ].pfa = false;
+        }
+      }
+    } else if (kind === 'internal') (mouse.internalSwaps || []).splice(i, 1);
+    else if (kind === 'cross') {
+      var cross = (mouse.crossSwaps || [])[i];
+      if (cross) {
+        mouse.crossSwaps.splice(i, 1);
+        var other = mouseByNo_(cross.otherMouseNo);
+        if (other) {
+          var at = (other.crossSwaps || []).map(function (c) { return c.tissue + '|' + c.otherMouseNo; })
+            .indexOf(cross.tissue + '|' + mouse.mouseNo);
+          if (at >= 0) other.crossSwaps.splice(at, 1);
+        }
+      }
+    } else if (kind === 'whole') {
+      var whole = (mouse.wholeSwaps || [])[i];
+      if (whole) {
+        var scope = whole.scope || 'all';
+        dropWholeSwap_(mouseByNo_(whole.otherMouseNo), mouse.mouseNo, scope);
+        dropWholeSwap_(mouse, whole.otherMouseNo, scope);
+      }
+    }
+    refreshTerminalNotes_();
+    persist();
+    renderAll();
+    renderFinished_(true);
+  }
+
+  /** Brain stations: a finished mouse comes back as its body or its head; the other half stays finished. */
+  function askReopen_(mouseId) {
+    var mouse = mouseById(mouseId);
+    if (!mouse || !isTerminal(mouse)) return;
+    if (finishedView.editId && !applyFinishedEdit_(mouse)) return;
+    if (!isBrainMode_() || mouse.status !== 'done') {
+      reopenMouse_(mouseId, 'body');
+      return;
+    }
+    openModal('להחזיר את עכבר ' + iso('#' + mouse.mouseNo) + ' לתחנה', '<p>מה להחזיר? החלק השני נשאר גמור.</p>' +
+      '<button type="button" class="btn btn-ghost btn-fin" id="reopenHead">החזרת הראש לתחנת מוח</button>',
+      { type: 'confirm', onOk: function () { reopenMouse_(mouseId, 'body'); } }, { ok: 'החזרת הגוף לתחנת גוף' });
+    var head = el.modalBody.querySelector ? el.modalBody.querySelector('#reopenHead') : null;
+    if (head) head.addEventListener('click', function () {
+      closeModal();
+      reopenMouse_(mouseId, 'head');
+    });
+  }
+
+  /**
+   * "החזר לתחנה": the mouse is active again, at a free station of the right kind or the front of its
+   * queue. The session is no longer complete; the next completion exports again (same rows).
+   */
+  function reopenMouse_(mouseId, half) {
+    var mouse = mouseById(mouseId);
+    if (!mouse || !isTerminal(mouse)) return false;
+    if (finishedView.editId === String(mouse.id)) {
+      finishedView.editId = null;
+      finishedView.snapshot = null;
+    }
+    var id = String(mouse.id);
+    var undo = {
+      mouse: JSON.stringify(mouse),
+      completedAtMs: state.completedAtMs || null,
+      fired: completionSyncFired
+    };
+    var brain = isBrainMode_();
+    var head = brain && half === 'head' && mouse.status === 'done';
+    var where;
+    mouse.selectedOrgans = [];
+    if (head) {
+      mouse.status = 'active';
+      var bslot = firstEmptySlot('brain');
+      if (bslot >= 0) {
+        state.stationSlots[bslot] = id;
+        mouse.stage = 'brain';
+        mouse.brainStudent = (state.stationStudents && state.stationStudents[bslot]) || '';
+        where = stationLabel_(bslot);
+      } else {
+        mouse.stage = 'brainWait';
+        takeBrainQueue_(id);
+        state.brainQueue.unshift(id);
+        where = 'תור מוח';
+      }
+    } else {
+      if (brain && mouse.status === 'done') mouse.bodyDone = false;
+      mouse.status = 'queued';
+      var slot = firstEmptySlot('body');
+      if (slot >= 0) {
+        state.stationSlots[slot] = id;
+        mouse.status = 'active';
+        mouse.stationIndex = slot;
+        mouse.student = (state.stationStudents && state.stationStudents[slot]) || '';
+        where = stationLabel_(slot);
+      } else {
+        takeQueue_(id);
+        state.queueOrder.unshift(id);
+        where = 'ראש התור';
+      }
+    }
+    state.completedAtMs = null;
+    completionSyncFired = false;
+    persist();
+    syncHint_();
+    closeFinished_();
+    showToast('עכבר ' + iso('#' + mouse.mouseNo) + ' הוחזר: ' + where, 'ביטול', function () { undoReopen_(id, undo); });
+    renderAll();
+    return true;
+  }
+
+  function undoReopen_(mouseId, undo) {
+    if (!state || !mouseById(mouseId)) return false;
+    for (var i = 0; i < stationCount(); i++) {
+      if (String(state.stationSlots[i]) === String(mouseId)) state.stationSlots[i] = null;
+    }
+    takeQueue_(mouseId);
+    if (state.brainQueue) takeBrainQueue_(mouseId);
+    state.miceById[String(mouseId)] = JSON.parse(undo.mouse);
+    state.completedAtMs = undo.completedAtMs;
+    completionSyncFired = undo.fired;
+    persist();
+    renderAll();
+    return true;
   }
 
   function renderComplete() {
@@ -4690,6 +5413,17 @@
       routeMouse: routeMouse_,
       takeHead: takeHead_,
       sendHead: sendHead_,
+      openFinished: openFinished_,
+      closeFinished: closeFinished_,
+      editFinished: openFinishedEdit_,
+      saveFinishedEdit: saveFinishedEdit_,
+      cancelFinishedEdit: cancelFinishedEdit_,
+      editField: function (mouseId, field, value) { onEditField_({ target: { value: value, getAttribute: function (k) { return k === 'data-mouse-id' ? mouseId : field; } } }); },
+      removeException: removeException_,
+      askReopen: askReopen_,
+      reopenMouse: reopenMouse_,
+      crossSelectAll: crossSelectAll_,
+      finishedView: function () { return finishedView; },
       toggleSelected: toggleSelected,
       selectFromBrainQueue: selectFromBrainQueue_,
       finishBrain: finishBrain_,
