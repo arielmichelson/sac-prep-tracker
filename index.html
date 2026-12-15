@@ -945,6 +945,8 @@
   }
   .sync-badge.is-ok { color: var(--sac-dark); background: var(--sac-bg); border-color: #b7dfc8; }
   .sync-badge.is-bad { color: var(--danger); background: var(--danger-bg); border-color: #f0b4b4; }
+  .sync-badge.is-warn { color: var(--warn); background: var(--warn-bg); border-color: #f0d9a8; }
+  .complete-sync-note { margin: 0; }
   .complete-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 
   @media (max-width: 800px) {
@@ -1046,7 +1048,9 @@
         <div id="completeIce" class="ice-list"></div>
       </section>
       <div id="completeSync" class="sync-badge">נשמר במחשב · ממתין לסנכרון</div>
+      <p id="completeSyncNote" class="muted complete-sync-note hidden" role="status" aria-live="polite"></p>
       <div class="complete-actions">
+        <button type="button" id="btnCompleteSync" class="btn btn-ghost">סנכרון וייצוא</button>
         <button type="button" id="btnViewSheet" class="btn btn-primary" data-action="view-sheet" disabled>פתיחת הגיליון המסונכרן</button>
         <button type="button" id="btnCompleteFinished" class="btn btn-ghost">עכברים שהסתיימו / עריכה</button>
         <button type="button" id="btnCompleteJson" class="btn btn-ghost">הורדת גיבוי JSON</button>
@@ -1192,6 +1196,8 @@
     completeScreen: document.getElementById('completeScreen'),
     btnFinished: document.getElementById('btnFinished'),
     btnCompleteFinished: document.getElementById('btnCompleteFinished'),
+    btnCompleteSync: document.getElementById('btnCompleteSync'),
+    completeSyncNote: document.getElementById('completeSyncNote'),
     finishedPanel: document.getElementById('finishedPanel'),
     finishedBody: document.getElementById('finishedBody'),
     btnFinishedClose: document.getElementById('btnFinishedClose'),
@@ -1421,6 +1427,7 @@
     if (el.finishedPanel) el.finishedPanel.addEventListener('click', onAppClick);
     if (el.btnFinished) el.btnFinished.addEventListener('click', openFinished_);
     if (el.btnCompleteFinished) el.btnCompleteFinished.addEventListener('click', openFinished_);
+    if (el.btnCompleteSync) el.btnCompleteSync.addEventListener('click', function () { onSync({ confirmed: true }); });
     if (el.btnFinishedClose) el.btnFinishedClose.addEventListener('click', closeFinished_);
     document.addEventListener('pointerdown', onDragPointerDown, { passive: false });
     document.addEventListener('pointermove', onDragPointerMove, { passive: false });
@@ -1702,7 +1709,19 @@
     if (!state || !STORAGE_KEY) return;
     syncStationIndexes_();
     state.updatedAt = Date.now();
-    writeStorage_(STORAGE_KEY, JSON.stringify(state));
+    writeStorage_(STORAGE_KEY, JSON.stringify(stateForStorage_()));
+  }
+
+  /**
+   * While a finished mouse is being edited, storage keeps it as it was before the edit: the edit is a
+   * draft until "שמירת השינויים", so a reload mid-edit drops it (no save, no validation, no Undo).
+   */
+  function stateForStorage_() {
+    var snap = finishedView.editId ? finishedView.snapshot : null;
+    if (!snap) return state;
+    var copy = JSON.parse(JSON.stringify(state));
+    applySnapshot_(copy, snap);
+    return copy;
   }
 
   function isLinkError_(error) {
@@ -2002,6 +2021,7 @@
     fresh.exportUrl = baseState.exportUrl || '';
     fresh.exportFileName = baseState.exportFileName || '';
     fresh.lastSyncOk = typeof baseState.lastSyncOk === 'undefined' ? null : baseState.lastSyncOk;
+    fresh.syncedPrint = baseState.syncedPrint || '';
     fresh.source = source;
     fresh.updatedAt = Date.now();
     return fresh;
@@ -2832,6 +2852,8 @@
     unlockAudio();
     completionSyncFired = false;
     state = hydrateState(nextState);
+    // Synced by an earlier version, which kept no fingerprint: take what is saved as synced.
+    if (state.exported && state.lastSyncOk === true && !state.syncedPrint) state.syncedPrint = syncFingerprint_();
     sessionActive = true;
     persist();
     el.setup.classList.add('hidden');
@@ -2927,6 +2949,12 @@
    */
   function maybeCompletionSync_() {
     if (!state || !sessionComplete() || completionSyncFired) return;
+    // Already exported and nothing changed since (a reload of a completed session): exporting again
+    // would only rewrite the sheet over corrections typed there meanwhile.
+    if (state.exported && state.lastSyncOk === true && !hasUnsyncedChanges_()) {
+      completionSyncFired = true;
+      return;
+    }
     if (!state.completedAtMs) state.completedAtMs = Date.now();
     if (toastCallback) {
       persist();
@@ -4582,6 +4610,22 @@
     return sent;
   }
 
+  /** What a sync writes, per mouse (clearIf left out: it only says how to get there). */
+  function syncFingerprint_() {
+    return JSON.stringify(allMice().map(function (mouse) {
+      var fields = exportFields(mouse);
+      delete fields.clearIf;
+      return fields;
+    }));
+  }
+
+  /** Synced before, and the data changed since (an edit, a reopen), or the last sync failed. */
+  function hasUnsyncedChanges_() {
+    if (!state || !state.exported) return false;
+    if (state.lastSyncOk !== true) return true;
+    return !!state.syncedPrint && state.syncedPrint !== syncFingerprint_();
+  }
+
   function buildPayload() {
     return {
       sourceFileId: state.source.fileId,
@@ -4632,9 +4676,11 @@
     renderComplete();
     var payload = buildPayload();
     var sent = sentValues_();
+    var print = syncFingerprint_();
     gasRun('saveSessionData', payload).then(function (result) {
       syncing = false;
       rememberSynced_(sent);
+      state.syncedPrint = print;
       state.exported = true;
       state.lastSyncOk = true;
       if (result && result.fileId) state.exportFileId = result.fileId;
@@ -4790,6 +4836,7 @@
       el.finishedPanel.setAttribute('aria-hidden', 'true');
     }
     if (el.finishedBody) el.finishedBody.innerHTML = '';
+    renderComplete();
   }
 
   /** Newest first; mice finished before this version (no time kept) go last, by sacrifice time. */
@@ -4850,6 +4897,7 @@
         '</tr>';
     }).join('');
     return '<p class="muted">' + ltr(String(mice.length)) + ' עכברים. הקישו "עריכה" כדי לתקן או להחזיר עכבר לתחנה.</p>' +
+      (hasUnsyncedChanges_() ? '<p class="sync-badge is-warn fin-pending">יש שינויים שעוד לא סונכרנו. סגרו והקישו "סנכרון וייצוא".</p>' : '') +
       '<div class="fin-table-wrap"><table class="fin-table"><thead><tr>' + head + '</tr></thead><tbody>' + rows + '</tbody></table></div>';
   }
 
@@ -4984,17 +5032,38 @@
 
   function restoreSnapshot_(snap) {
     if (!snap || !state) return;
-    state.miceById[snap.id] = JSON.parse(snap.mouse);
+    applySnapshot_(state, snap);
+  }
+
+  /**
+   * Puts the edited mouse back as it was in the snapshot. On other mice only the swap entries that
+   * name the edited mouse go back (the mirror of a cross or whole swap), and only its ice timer: what
+   * other stations did meanwhile stays.
+   */
+  function applySnapshot_(target, snap) {
+    var before = JSON.parse(snap.mouse);
+    var no = String(before.mouseNo);
+    target.miceById[snap.id] = before;
+    function withOther(live, saved) {
+      return (live || []).filter(function (e) { return String(e.otherMouseNo) !== no; })
+        .concat((saved || []).filter(function (e) { return String(e.otherMouseNo) === no; }));
+    }
     Object.keys(snap.swaps).forEach(function (mid) {
-      var m = state.miceById[mid];
+      var m = target.miceById[mid];
       if (!m || mid === snap.id) return;
       var saved = JSON.parse(snap.swaps[mid]);
-      m.crossSwaps = saved.crossSwaps;
-      if (saved.wholeSwaps) m.wholeSwaps = saved.wholeSwaps;
+      var cross = withOther(m.crossSwaps, saved.crossSwaps);
+      var whole = withOther(m.wholeSwaps, saved.wholeSwaps);
+      var changed = JSON.stringify(cross) !== JSON.stringify(m.crossSwaps || []) ||
+        JSON.stringify(whole) !== JSON.stringify(m.wholeSwaps || []);
+      if (!changed) return;
+      m.crossSwaps = cross;
+      if (whole.length) m.wholeSwaps = whole;
       else delete m.wholeSwaps;
       m.notes = saved.notes;
     });
-    state.iceTimers = JSON.parse(snap.ice);
+    var ice = JSON.parse(snap.ice).filter(function (t) { return String(t.mouseId) === snap.id; });
+    target.iceTimers = (target.iceTimers || []).filter(function (t) { return String(t.mouseId) !== snap.id; }).concat(ice);
   }
 
   function openFinishedEdit_(mouseId) {
@@ -5259,8 +5328,12 @@
     }
     var cloud = 'ממתין לסנכרון';
     var badge = '';
+    var pending = !syncing && hasUnsyncedChanges_();
     if (syncing) cloud = 'מסנכרן…';
-    else if (state.lastSyncOk === true) {
+    else if (pending && state.lastSyncOk === true) {
+      cloud = 'יש שינויים שעוד לא סונכרנו';
+      badge = ' is-warn';
+    } else if (state.lastSyncOk === true) {
       cloud = 'הסנכרון הצליח';
       badge = ' is-ok';
     } else if (state.lastSyncOk === false) {
@@ -5272,6 +5345,18 @@
       el.completeSync.textContent = 'נשמר במחשב · ' + cloud;
     }
     if (el.btnViewSheet) el.btnViewSheet.disabled = !(state.exportUrl && state.lastSyncOk === true);
+    if (el.btnCompleteSync) {
+      var needed = pending || state.lastSyncOk !== true;
+      el.btnCompleteSync.className = 'btn ' + (needed ? 'btn-primary' : 'btn-ghost');
+      el.btnCompleteSync.disabled = !!syncing;
+    }
+    if (el.completeSyncNote) {
+      var note = '';
+      if (pending && state.lastSyncOk === true) note = 'הקישו "סנכרון וייצוא" כדי לעדכן את הגיליון.';
+      else if (state.lastSyncOk === false && el.syncStatus) note = el.syncStatus.textContent || '';
+      el.completeSyncNote.textContent = note;
+      el.completeSyncNote.classList.toggle('hidden', !note);
+    }
     renderIce();
   }
 
