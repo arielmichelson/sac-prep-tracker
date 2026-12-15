@@ -947,6 +947,20 @@
   .sync-badge.is-bad { color: var(--danger); background: var(--danger-bg); border-color: #f0b4b4; }
   .sync-badge.is-warn { color: var(--warn); background: var(--warn-bg); border-color: #f0d9a8; }
   .complete-sync-note { margin: 0; }
+  .sync-skipped {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 10px 14px;
+    border: 1px solid #f0d9a8;
+    border-radius: 12px;
+    background: var(--warn-bg);
+    color: var(--warn);
+    font-weight: 700;
+  }
+  .footbar .sync-skipped { flex: 1 1 100%; }
+  .sync-skipped .sync-skipped-text { flex: 1 1 auto; min-width: 0; }
+  .sync-skipped .btn { flex: 0 0 auto; min-height: var(--tap); }
   .complete-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 
   @media (max-width: 800px) {
@@ -1036,6 +1050,7 @@
       </div>
       <span id="syncStatus" class="status-line" role="status" aria-live="polite"></span>
       <button type="button" id="btnSync" class="btn btn-primary">סנכרון וייצוא</button>
+      <div id="syncSkipped" class="sync-skipped hidden" role="status" aria-live="polite"></div>
     </footer>
   </div>
 
@@ -1049,6 +1064,7 @@
       </section>
       <div id="completeSync" class="sync-badge">נשמר במחשב · ממתין לסנכרון</div>
       <p id="completeSyncNote" class="muted complete-sync-note hidden" role="status" aria-live="polite"></p>
+      <div id="completeSkipped" class="sync-skipped hidden" role="status" aria-live="polite"></div>
       <div class="complete-actions">
         <button type="button" id="btnCompleteSync" class="btn btn-ghost">סנכרון וייצוא</button>
         <button type="button" id="btnViewSheet" class="btn btn-primary" data-action="view-sheet" disabled>פתיחת הגיליון המסונכרן</button>
@@ -1198,6 +1214,8 @@
     btnCompleteFinished: document.getElementById('btnCompleteFinished'),
     btnCompleteSync: document.getElementById('btnCompleteSync'),
     completeSyncNote: document.getElementById('completeSyncNote'),
+    syncSkipped: document.getElementById('syncSkipped'),
+    completeSkipped: document.getElementById('completeSkipped'),
     finishedPanel: document.getElementById('finishedPanel'),
     finishedBody: document.getElementById('finishedBody'),
     btnFinishedClose: document.getElementById('btnFinishedClose'),
@@ -1428,6 +1446,13 @@
     if (el.btnFinished) el.btnFinished.addEventListener('click', openFinished_);
     if (el.btnCompleteFinished) el.btnCompleteFinished.addEventListener('click', openFinished_);
     if (el.btnCompleteSync) el.btnCompleteSync.addEventListener('click', function () { onSync({ confirmed: true }); });
+    [el.syncSkipped, el.completeSkipped].forEach(function (box) {
+      if (!box) return;
+      box.addEventListener('click', function (event) {
+        var target = event.target;
+        if (target && target.closest && target.closest('[data-skip-dismiss]')) dismissSkipped_();
+      });
+    });
     if (el.btnFinishedClose) el.btnFinishedClose.addEventListener('click', closeFinished_);
     document.addEventListener('pointerdown', onDragPointerDown, { passive: false });
     document.addEventListener('pointermove', onDragPointerMove, { passive: false });
@@ -2022,6 +2047,7 @@
     fresh.exportFileName = baseState.exportFileName || '';
     fresh.lastSyncOk = typeof baseState.lastSyncOk === 'undefined' ? null : baseState.lastSyncOk;
     fresh.syncedPrint = baseState.syncedPrint || '';
+    fresh.syncSkipped = Array.isArray(baseState.syncSkipped) ? baseState.syncSkipped : [];
     fresh.source = source;
     fresh.updatedAt = Date.now();
     return fresh;
@@ -2909,6 +2935,7 @@
 
   function renderAll() {
     if (!state) return;
+    renderSkipped_();
     var meta = (state.source && state.source.meta) || {};
     var source = state.source || {};
     var title = meta['Experiment / Protocol'] || source.projectName || source.fileName || 'סשן';
@@ -4519,7 +4546,8 @@
     return parts.join('; ');
   }
 
-  function exportFields(mouse) {
+  /** coreOnly: the mouse's own fields, without what this tablet remembers about its last sync. */
+  function exportFields(mouse, coreOnly) {
     var out;
     var missing = [];
     var pfa = [];
@@ -4564,6 +4592,17 @@
         return swapItem.a + ' with ' + swapItem.b;
       })
     };
+    if (coreOnly) return out;
+    var print = JSON.stringify(out);
+    var synced = mouse.synced;
+    if (synced && isTerminal(mouse)) {
+      // What the last successful sync sent: the server keeps a cell that was changed by hand since.
+      out.lastSent = { sacTime: synced.sacTime || '', bloodTime: synced.bloodTime || '', weights: synced.weights || {} };
+      if (typeof synced.notes === 'string') out.lastSent.notes = synced.notes;
+      // Same as the last successful sync: the classic sheet row is left alone (the Database sheet
+      // still gets every mouse).
+      if (synced.print && synced.print === print) out.unchanged = true;
+    }
     var cleared = clearedSinceSync_(mouse);
     if (Object.keys(cleared).length) out.clearIf = cleared;
     return out;
@@ -4604,19 +4643,72 @@
       sent[String(mouse.id)] = {
         sacTime: mouse.sacTime || '',
         bloodTime: mouse.bloodTime || '',
-        weights: JSON.parse(JSON.stringify(mouse.weights || {}))
+        weights: JSON.parse(JSON.stringify(mouse.weights || {})),
+        notes: mouse.notes || '',
+        print: JSON.stringify(exportFields(mouse, true))
       };
     });
     return sent;
   }
 
-  /** What a sync writes, per mouse (clearIf left out: it only says how to get there). */
+  // ---------- Cells kept because they were edited by hand in the classic sheet ----------
+
+  /** The server's list of kept cells, cleaned: [{ mouseNo, field }]. */
+  function skippedFromResult_(result) {
+    var list = result && Array.isArray(result.skipped) ? result.skipped : [];
+    return list.slice(0, 200).map(function (item) {
+      return { mouseNo: String((item && item.mouseNo) || ''), field: String((item && item.field) || '') };
+    }).filter(function (item) { return item.mouseNo && item.field; });
+  }
+
+  function skippedFieldLabel_(field) {
+    if (field === 'sacTime') return 'שעת הקרבה';
+    if (field === 'bloodTime') return 'שעת דם';
+    if (field === 'notes') return 'הערות';
+    if (field.indexOf('weight:') === 0) {
+      var spec = weightFieldByKey(field.slice(7));
+      return (spec && spec.label) || field.slice(7);
+    }
+    return field;
+  }
+
+  /** "2 שדות לא עודכנו כי נערכו ידנית בגיליון: עכבר 3 – Liver weight [g], ..." (HTML). */
+  function skippedHtml_(list) {
+    var head = list.length === 1
+      ? 'שדה אחד לא עודכן כי נערך ידנית בגיליון: '
+      : ltr(String(list.length)) + ' שדות לא עודכנו כי נערכו ידנית בגיליון: ';
+    var items = list.map(function (item) {
+      var label = skippedFieldLabel_(item.field);
+      var labelHtml = /[\u0590-\u05FF]/.test(label) ? escapeHtml(label) : ltr(label);
+      return 'עכבר ' + ltr(item.mouseNo) + ' – ' + labelHtml;
+    });
+    return head + items.join(', ') + '. הערכים בגיליון נשארו כפי שהוקלדו.';
+  }
+
+  /** Stays on the main and completion screens until the next successful sync or "הסתרה". */
+  function renderSkipped_() {
+    var list = (state && Array.isArray(state.syncSkipped)) ? state.syncSkipped : [];
+    var html = list.length
+      ? '<span class="sync-skipped-text">' + skippedHtml_(list) + '</span>' +
+        '<button type="button" class="btn btn-ghost" data-skip-dismiss="1">הסתרה</button>'
+      : '';
+    [el.syncSkipped, el.completeSkipped].forEach(function (box) {
+      if (!box) return;
+      box.innerHTML = html;
+      box.classList.toggle('hidden', !list.length);
+    });
+  }
+
+  function dismissSkipped_() {
+    if (!state) return;
+    state.syncSkipped = [];
+    persist();
+    renderSkipped_();
+  }
+
+  /** What a sync writes, per mouse (without the last-sync bookkeeping). */
   function syncFingerprint_() {
-    return JSON.stringify(allMice().map(function (mouse) {
-      var fields = exportFields(mouse);
-      delete fields.clearIf;
-      return fields;
-    }));
+    return JSON.stringify(allMice().map(function (mouse) { return exportFields(mouse, true); }));
   }
 
   /** Synced before, and the data changed since (an edit, a reopen), or the last sync failed. */
@@ -4637,7 +4729,7 @@
       exportUrl: state.exportUrl || '',
       exportFileName: state.exportFileName || '',
       meta: state.source.meta || {},
-      mice: allMice().map(exportFields)
+      mice: allMice().map(function (mouse) { return exportFields(mouse); })
     };
   }
 
@@ -4681,6 +4773,8 @@
       syncing = false;
       rememberSynced_(sent);
       state.syncedPrint = print;
+      state.syncSkipped = skippedFromResult_(result);
+      renderSkipped_();
       state.exported = true;
       state.lastSyncOk = true;
       if (result && result.fileId) state.exportFileId = result.fileId;
@@ -5350,6 +5444,7 @@
       el.btnCompleteSync.className = 'btn ' + (needed ? 'btn-primary' : 'btn-ghost');
       el.btnCompleteSync.disabled = !!syncing;
     }
+    renderSkipped_();
     if (el.completeSyncNote) {
       var note = '';
       if (pending && state.lastSyncOk === true) note = 'הקישו "סנכרון וייצוא" כדי לעדכן את הגיליון.';
@@ -5519,6 +5614,7 @@
       buildPayload: buildPayload,
       expireToast: expireToast_,
       completionSyncFired: function () { return completionSyncFired; },
+      dismissSkipped: dismissSkipped_,
       undoMs: UNDO_MS,
       tickIce: tickIce,
       showToast: showToast,
