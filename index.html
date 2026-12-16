@@ -947,6 +947,31 @@
   .sync-badge.is-bad { color: var(--danger); background: var(--danger-bg); border-color: #f0b4b4; }
   .sync-badge.is-warn { color: var(--warn); background: var(--warn-bg); border-color: #f0d9a8; }
   .complete-sync-note { margin: 0; }
+
+  /* Per-tissue weighing and fixation planned in the generator */
+  .plan-alert {
+    margin: 0;
+    padding: 10px 14px;
+    border: 2px solid var(--warn);
+    border-radius: 12px;
+    background: var(--warn-bg);
+    color: var(--warn);
+    font-size: 17px;
+    font-weight: 800;
+  }
+  .fix-row { display: flex; flex-wrap: wrap; gap: 8px; }
+  .btn-fix { min-height: var(--tap); }
+  .btn-fix.is-done { color: var(--sac-dark); background: var(--sac-bg); border-color: #b7dfc8; }
+  .plan-warning {
+    margin: 8px 16px;
+    padding: 10px 14px;
+    border: 1px solid #f0d9a8;
+    border-radius: 12px;
+    background: var(--warn-bg);
+    color: var(--warn);
+    font-weight: 700;
+  }
+  .plan-warning p { margin: 4px 0; }
   .sync-skipped {
     display: flex;
     align-items: center;
@@ -1021,6 +1046,8 @@
       </div>
     </header>
 
+    <div id="planWarning" class="plan-warning hidden" role="status" aria-live="polite"></div>
+
     <main id="board" class="board">
       <section class="col ice-col" aria-labelledby="iceHeading">
         <h2 id="iceHeading">טיימרים לקרח</h2>
@@ -1062,6 +1089,7 @@
         <h3>טיימרים לקרח</h3>
         <div id="completeIce" class="ice-list"></div>
       </section>
+      <div id="completePlanWarning" class="plan-warning hidden" role="status" aria-live="polite"></div>
       <div id="completeSync" class="sync-badge">נשמר במחשב · ממתין לסנכרון</div>
       <p id="completeSyncNote" class="muted complete-sync-note hidden" role="status" aria-live="polite"></p>
       <div id="completeSkipped" class="sync-skipped hidden" role="status" aria-live="polite"></div>
@@ -1214,6 +1242,8 @@
     btnCompleteFinished: document.getElementById('btnCompleteFinished'),
     btnCompleteSync: document.getElementById('btnCompleteSync'),
     completeSyncNote: document.getElementById('completeSyncNote'),
+    planWarning: document.getElementById('planWarning'),
+    completePlanWarning: document.getElementById('completePlanWarning'),
     syncSkipped: document.getElementById('syncSkipped'),
     completeSkipped: document.getElementById('completeSkipped'),
     finishedPanel: document.getElementById('finishedPanel'),
@@ -1918,6 +1948,7 @@
     if ((mouse.pathology || []).length) return true;
     if ((mouse.internalSwaps || []).length || (mouse.crossSwaps || []).length) return true;
     if ((mouse.wholeSwaps || []).length) return true;
+    if (Object.keys(mouse.fixDone || {}).length) return true;
     var organs = mouse.organs || {};
     var name;
     for (name in organs) {
@@ -1953,6 +1984,10 @@
     target.selectedOrgans = (prev.selectedOrgans || []).slice();
     target.organs = prev.organs || target.organs;
     target.pathology = prev.pathology || [];
+    if (prev.fixDone && Object.keys(prev.fixDone).length) {
+      target.fixDone = prev.fixDone;
+      target.fixPfa = prev.fixPfa || {};
+    }
     target.internalSwaps = prev.internalSwaps || [];
     target.crossSwaps = prev.crossSwaps || [];
     target.generalNotes = prev.generalNotes || '';
@@ -2936,6 +2971,7 @@
   function renderAll() {
     if (!state) return;
     renderSkipped_();
+    renderPlanWarning_();
     var meta = (state.source && state.source.meta) || {};
     var source = state.source || {};
     var title = meta['Experiment / Protocol'] || source.projectName || source.fileName || 'סשן';
@@ -3321,8 +3357,10 @@
       (mouse.sex ? '<span class="station-sex" dir="ltr">' + escapeHtml(mouse.sex) + '</span>' : '') + '</div>' +
       '<div class="station-facts">' + facts + '</div>' +
       '</header>' +
+      planAlertHtml_(mouse, isBrainMode_() ? 'body' : 'all') +
       '<div class="station-times' + (hasBloodColumn() ? '' : ' times-one') + '">' + sacCtl + bloodCtl + '</div>' +
-      weightFieldsHtml(mouse) +
+      weightFieldsHtml(mouse, isBrainMode_() ? 'body' : 'all') +
+      fixBlockHtml_(mouse, isBrainMode_() ? 'body' : 'all') +
       '<section class="anatomy" aria-label="חריגות באיברים">' +
       '<h3>חריגות באיברים</h3>' +
       '<p class="hint">רק כשמשהו לא תקין: מסמנים איבר אחד או יותר, ואז בוחרים פעולה. איבר שלא סומן נאסף כרגיל.</p>' +
@@ -3399,6 +3437,9 @@
       '<div class="station-facts">' + facts + '</div>' +
       '</header>' +
       '<div class="station-facts brain-times">' + times + '</div>' +
+      planAlertHtml_(mouse, 'brain') +
+      weightFieldsHtml(mouse, 'brain') +
+      fixBlockHtml_(mouse, 'brain') +
       '<section class="anatomy" aria-label="חריגות באיברים">' +
       '<h3>חריגות באיברים</h3>' +
       '<p class="hint">רק כשמשהו לא תקין: מסמנים איבר אחד או יותר, ואז בוחרים פעולה. איבר שלא סומן נאסף כרגיל.</p>' +
@@ -3416,8 +3457,201 @@
       '</article>';
   }
 
-  function weightFieldsHtml(mouse) {
-    var fields = (state.source && state.source.weightFields) || [];
+  // ---------- Per-tissue weighing and fixation (planned in the generator) ----------
+
+  function planTissues_() {
+    var plan = state && state.source && state.source.plan;
+    return plan && Array.isArray(plan.tissues) ? plan.tissues : [];
+  }
+
+  function isBrainTissue_(name) {
+    var parts = (state.source && state.source.brainParts) || [];
+    return name === 'Whole brain' || parts.indexOf(name) >= 0;
+  }
+
+  function inPlan_(option, mouse) {
+    return !!option && (option.mice || []).indexOf(String(mouse.mouseNo)) >= 0;
+  }
+
+  /** zone 'all' (classic, edit view), or 'body' / 'brain': with brain stations a brain tissue belongs to the brain card. */
+  function inZone_(name, zone) {
+    if (!zone || zone === 'all' || !isBrainMode_()) return true;
+    return zone === 'brain' ? isBrainTissue_(name) : !isBrainTissue_(name);
+  }
+
+  /** What is planned for this mouse at this card: { weigh: [tissue], fix: [tissue] } (plan entries). */
+  function planOf_(mouse, zone) {
+    var out = { weigh: [], fix: [] };
+    planTissues_().forEach(function (tissue) {
+      if (!inZone_(tissue.name, zone)) return;
+      if (inPlan_(tissue.weigh, mouse)) out.weigh.push(tissue);
+      if (inPlan_(tissue.fix, mouse)) out.fix.push(tissue);
+    });
+    return out;
+  }
+
+  function planNames_(list) {
+    return list.map(function (tissue) { return '<bdi dir="auto">' + escapeHtml(tissue.name) + '</bdi>'; }).join(', ');
+  }
+
+  /** "עכבר #3: לשקול Pancreas · לקבע Liver" on the card of a selected mouse; nothing for the others. */
+  function planAlertHtml_(mouse, zone) {
+    var plan = planOf_(mouse, zone);
+    if (!plan.weigh.length && !plan.fix.length) return '';
+    var bits = [];
+    if (plan.weigh.length) bits.push('לשקול ' + planNames_(plan.weigh));
+    if (plan.fix.length) bits.push('לקבע ' + planNames_(plan.fix));
+    return '<div class="plan-alert" role="note"><strong>עכבר ' + ltr('#' + mouse.mouseNo) + ':</strong> ' + bits.join(' · ') + '</div>';
+  }
+
+  /** One "done" mark per planned fixation. Marking it done also sets the tissue's PFA flag. */
+  function fixBlockHtml_(mouse, zone) {
+    var plan = planOf_(mouse, zone);
+    if (!plan.fix.length) return '';
+    var id = escapeHtml(mouse.id);
+    return '<div class="fix-row" aria-label="קיבוע מתוכנן">' + plan.fix.map(function (tissue) {
+      var marked = !!(mouse.fixDone && mouse.fixDone[tissue.name]);
+      // PFA already set on the tissue (PFA tool / pathology) counts as done; it is removed where it was set.
+      var viaPfa = !marked && !!readOrgan(mouse, tissue.name).pfa;
+      var done = marked || viaPfa;
+      return '<button type="button" class="btn btn-ghost btn-fix' + (done ? ' is-done' : '') + '"' + (viaPfa ? ' disabled title="בוצע דרך PFA"' : '') + ' data-action="fix-toggle" data-mouse-id="' + id +
+        '" data-tissue="' + escapeHtml(tissue.name) + '" aria-pressed="' + (done ? 'true' : 'false') + '">קיבוע <bdi dir="auto">' +
+        escapeHtml(tissue.name) + '</bdi>: ' + (done ? 'בוצע ✓' : 'לסמן כבוצע') + '</button>';
+    }).join('') + '</div>';
+  }
+
+  function toggleFix_(mouseId, tissueName) {
+    var mouse = mouseById(mouseId);
+    if (!mouse) return;
+    var planned = planTissues_().filter(function (t) { return t.name === tissueName && inPlan_(t.fix, mouse); })[0];
+    if (!planned) return;
+    if (!(mouse.fixDone && mouse.fixDone[tissueName]) && readOrgan(mouse, tissueName).pfa) return;   // already done through PFA
+    if (!mouse.fixDone) mouse.fixDone = {};
+    if (!mouse.fixPfa) mouse.fixPfa = {};
+    if (mouse.fixDone[tissueName]) {
+      delete mouse.fixDone[tissueName];
+      if (mouse.fixPfa[tissueName]) {
+        delete mouse.fixPfa[tissueName];
+        // The mark set the PFA flag; take it back unless a pathology entry still asks for PFA.
+        if (!(mouse.pathology || []).some(function (p) { return p.organ === tissueName && p.pfa; })) ensureOrgan(mouse, tissueName).pfa = false;
+      }
+    } else {
+      mouse.fixDone[tissueName] = true;
+      var organ = ensureOrgan(mouse, tissueName);
+      if (!organ.pfa) {
+        organ.pfa = true;
+        mouse.fixPfa[tissueName] = true;
+      }
+    }
+    persist();
+    renderAll();
+    renderFinished_(true);
+  }
+
+  /** The PFA flag was removed from the tissue: its fixation is no longer done. */
+  function dropFixDone_(mouse, name) {
+    if (!mouse || !mouse.fixDone || !mouse.fixDone[name]) return;
+    delete mouse.fixDone[name];
+    if (mouse.fixPfa) delete mouse.fixPfa[name];
+  }
+
+  function hasWeightValue_(mouse, key) {
+    return !!String((mouse.weights || {})[key] == null ? '' : (mouse.weights || {})[key]).trim();
+  }
+
+  /**
+   * Per planned tissue, what is planned and what was done, for the sheets: weigh / fix are
+   * 'Planned' (not finished yet), 'Done' (done mark or PFA on a planned tissue), 'Not done' (finished
+   * without it), 'Done (unplanned)' (PFA on a tissue not planned for this mouse) or '' (nothing planned). null when the experiment has no plan.
+   */
+  function tissueStatus_(mouse) {
+    var plan = planTissues_();
+    if (!plan.length) return null;
+    var terminal = isTerminal(mouse);
+    var out = {};
+    plan.forEach(function (tissue) {
+      var entry = {};
+      if (tissue.weigh) {
+        entry.weigh = !inPlan_(tissue.weigh, mouse) ? '' :
+          (tissue.weigh.key && hasWeightValue_(mouse, tissue.weigh.key) ? 'Done' : (terminal ? 'Not done' : 'Planned'));
+      }
+      if (tissue.fix) {
+        if (inPlan_(tissue.fix, mouse)) {
+          // The done mark and the PFA flag are the same thing: PFA on a planned tissue is a done fixation.
+          entry.fix = (mouse.fixDone && mouse.fixDone[tissue.name]) || readOrgan(mouse, tissue.name).pfa ? 'Done' : (terminal ? 'Not done' : 'Planned');
+        } else {
+          entry.fix = readOrgan(mouse, tissue.name).pfa ? 'Done (unplanned)' : '';
+        }
+      }
+      out[tissue.name] = entry;
+    });
+    return out;
+  }
+
+  function groupKey_(mouse) {
+    return [mouse.treatment || '', mouse.genotype || '', mouse.age || ''].join('\u0001');
+  }
+
+  function groupLabel_(mouse) {
+    var parts = [mouse.treatment, mouse.genotype, mouse.age].map(function (x) { return String(x || '').trim(); }).filter(Boolean);
+    return parts.length ? parts.join(' · ') : 'כל העכברים';
+  }
+
+  /** Groups that lost a planned sample because a selected mouse is missing / dead: no automatic replacement. */
+  function shortGroups_() {
+    var groups = {};
+    var order = [];
+    allMice().forEach(function (mouse) {
+      if (mouse.status !== 'missing') return;
+      planTissues_().forEach(function (tissue) {
+        [['weigh', 'שקילה'], ['fix', 'קיבוע']].forEach(function (opt) {
+          if (!inPlan_(tissue[opt[0]], mouse)) return;
+          var key = groupKey_(mouse);
+          if (!groups[key]) {
+            groups[key] = { label: groupLabel_(mouse), items: {}, itemOrder: [], mice: [] };
+            order.push(key);
+          }
+          var g = groups[key];
+          var itemKey = tissue.name + '|' + opt[0];
+          if (!g.items[itemKey]) {
+            g.items[itemKey] = { text: tissue.name + ' (' + opt[1] + ')', count: 0 };
+            g.itemOrder.push(itemKey);
+          }
+          g.items[itemKey].count += 1;
+          if (g.mice.indexOf(mouse.mouseNo) < 0) g.mice.push(mouse.mouseNo);
+        });
+      });
+    });
+    return order.map(function (key) { return groups[key]; });
+  }
+
+  function renderPlanWarning_() {
+    var groups = (state && planTissues_().length) ? shortGroups_() : [];
+    var html = groups.map(function (g) {
+      var items = g.itemOrder.map(function (key) {
+        var item = g.items[key];
+        return '<bdi dir="auto">' + escapeHtml(item.text) + '</bdi>: ' + (item.count === 1 ? 'חסרה דגימה אחת' : 'חסרות ' + ltr(String(item.count)) + ' דגימות');
+      }).join(' · ');
+      return '<p><strong>הקבוצה <bdi dir="auto">' + escapeHtml(g.label) + '</bdi></strong> (' +
+        g.mice.map(function (no) { return 'עכבר ' + ltr('#' + no); }).join(', ') + ' חסר / מת): ' + items + '. לא מתבצעת החלפה אוטומטית.</p>';
+    }).join('');
+    [el.planWarning, el.completePlanWarning].forEach(function (box) {
+      if (!box) return;
+      box.innerHTML = html;
+      box.classList.toggle('hidden', !html);
+    });
+  }
+
+  /**
+   * zone: 'all' (default), 'body' or 'brain'. A weight field that belongs to a planned tissue is shown
+   * only for the mice selected for it (and on that tissue's card); the other fields are as before.
+   */
+  function weightFieldsHtml(mouse, zone) {
+    var fields = ((state.source && state.source.weightFields) || []).filter(function (field) {
+      var tissue = planTissues_().filter(function (t) { return t.weigh && t.weigh.key === field.key; })[0];
+      if (!tissue) return zone !== 'brain';
+      return inPlan_(tissue.weigh, mouse) && inZone_(tissue.name, zone);
+    });
     if (!fields.length) return '';
     return '<div class="weight-row">' + fields.map(function (field) {
       var raw = weightShown_(mouse, field.key);
@@ -3548,6 +3782,7 @@
     else if (action === 'swap-internal') openInternalSwap(mouseId, zone);
     else if (action === 'swap-cross') openCrossSwap(mouseId, zone);
     else if (action === 'pathology') openPathology(mouseId, zone);
+    else if (action === 'fix-toggle') toggleFix_(mouseId, btn.getAttribute('data-tissue'));
     else if (action === 'view-sheet') openSyncedSheet();
     else if (action === 'fin-edit') openFinishedEdit_(mouseId);
     else if (action === 'fin-save') saveFinishedEdit_();
@@ -4592,6 +4827,8 @@
         return swapItem.a + ' with ' + swapItem.b;
       })
     };
+    var planStatus = tissueStatus_(mouse);
+    if (planStatus) out.tissueStatus = planStatus;
     if (coreOnly) return out;
     var print = JSON.stringify(out);
     var synced = mouse.synced;
@@ -4599,6 +4836,7 @@
       // What the last successful sync sent: the server keeps a cell that was changed by hand since.
       out.lastSent = { sacTime: synced.sacTime || '', bloodTime: synced.bloodTime || '', weights: synced.weights || {} };
       if (typeof synced.notes === 'string') out.lastSent.notes = synced.notes;
+      if (synced.tissueStatus) out.lastSent.tissueStatus = synced.tissueStatus;
       // Same as the last successful sync: the classic sheet row is left alone (the Database sheet
       // still gets every mouse).
       if (synced.print && synced.print === print) out.unchanged = true;
@@ -4620,6 +4858,13 @@
     var clock = /^\d{2}:\d{2}$/;
     if (synced.sacTime && !String(mouse.sacTime || '').trim()) out.sacTime = synced.sacTime;
     if (clock.test(String(synced.bloodTime || '')) && !clock.test(String(mouse.bloodTime || '').trim())) out.bloodTime = synced.bloodTime;
+    var wasStatus = synced.tissueStatus || {};
+    var nowStatus = tissueStatus_(mouse) || {};
+    Object.keys(wasStatus).forEach(function (name) {
+      var before = wasStatus[name] && wasStatus[name].fix;
+      var after = nowStatus[name] && nowStatus[name].fix;
+      if (before && !after) out['fix:' + name] = before;
+    });
     var was = synced.weights || {};
     var now = mouse.weights || {};
     Object.keys(was).forEach(function (key) {
@@ -4629,10 +4874,31 @@
   }
 
   /** After a successful sync: what was written for each finished mouse, to tell later what was cleared. */
-  function rememberSynced_(sent) {
+  function rememberSynced_(sent, skipped) {
     Object.keys(sent).forEach(function (id) {
       var mouse = mouseById(id);
-      if (mouse) mouse.synced = sent[id];
+      if (!mouse) return;
+      var prev = mouse.synced;
+      var next = sent[id];
+      // A field the server kept (the cell was edited by hand) was not written: lastSent keeps what the
+      // sheet last received from this tracker, not the value that was refused.
+      (skipped || []).forEach(function (item) {
+        if (String(item.mouseNo) !== String(mouse.mouseNo) || !prev) return;
+        var field = item.field;
+        if (field === 'sacTime' || field === 'bloodTime' || field === 'notes') {
+          if (field in prev) next[field] = prev[field]; else delete next[field];
+        } else if (field.indexOf('weight:') === 0) {
+          var key = field.slice(7);
+          next.weights = next.weights || {};
+          if (prev.weights && key in prev.weights) next.weights[key] = prev.weights[key]; else delete next.weights[key];
+        } else if (field.indexOf('fix:') === 0 && next.tissueStatus) {
+          var name = field.slice(4);
+          var was = prev.tissueStatus && prev.tissueStatus[name];
+          if (was && 'fix' in was) next.tissueStatus[name] = Object.assign({}, next.tissueStatus[name], { fix: was.fix });
+          else if (next.tissueStatus[name]) delete next.tissueStatus[name].fix;
+        }
+      });
+      mouse.synced = next;
     });
   }
 
@@ -4647,6 +4913,8 @@
         notes: mouse.notes || '',
         print: JSON.stringify(exportFields(mouse, true))
       };
+      var sentStatus = tissueStatus_(mouse);
+      if (sentStatus) sent[String(mouse.id)].tissueStatus = sentStatus;
     });
     return sent;
   }
@@ -4771,9 +5039,9 @@
     var print = syncFingerprint_();
     gasRun('saveSessionData', payload).then(function (result) {
       syncing = false;
-      rememberSynced_(sent);
-      state.syncedPrint = print;
       state.syncSkipped = skippedFromResult_(result);
+      rememberSynced_(sent, state.syncSkipped);
+      state.syncedPrint = print;
       renderSkipped_();
       state.exported = true;
       state.lastSyncOk = true;
@@ -4974,6 +5242,7 @@
       (brain ? '<th scope="col">מבצע/ת (מוח)</th>' : '') +
       '<th scope="col">הקרבה</th>' + (hasBloodColumn() ? '<th scope="col">דם</th>' : '') +
       fields.map(function (field) { return '<th scope="col"><bdi dir="auto">' + escapeHtml(field.label) + '</bdi></th>'; }).join('') +
+      (planFixTissues_().length ? '<th scope="col">קיבוע</th>' : '') +
       '<th scope="col">איברים חסרים</th><th scope="col">החלפות</th><th scope="col">פתולוגיה / PFA</th><th scope="col">הערות כלליות</th>';
     var rows = mice.map(function (mouse) {
       var id = escapeHtml(mouse.id);
@@ -4986,6 +5255,7 @@
         cell_(mouse.student) + (brain ? cell_(mouse.brainStudent) : '') +
         cell_(mouse.sacTime) + (hasBloodColumn() ? cell_(mouse.bloodTime) : '') +
         fields.map(function (field) { return cell_((mouse.weights || {})[field.key]); }).join('') +
+        (planFixTissues_().length ? cell_(fixSummary_(mouse)) : '') +
         cell_(exportFields(mouse).missingOrgans.join(', ')) + cell_(swapsText_(mouse)) + cell_(pathologyText_(mouse)) +
         cell_(mouse.generalNotes, 'fin-notes') +
         '</tr>';
@@ -4993,6 +5263,17 @@
     return '<p class="muted">' + ltr(String(mice.length)) + ' עכברים. הקישו "עריכה" כדי לתקן או להחזיר עכבר לתחנה.</p>' +
       (hasUnsyncedChanges_() ? '<p class="sync-badge is-warn fin-pending">יש שינויים שעוד לא סונכרנו. סגרו והקישו "סנכרון וייצוא".</p>' : '') +
       '<div class="fin-table-wrap"><table class="fin-table"><thead><tr>' + head + '</tr></thead><tbody>' + rows + '</tbody></table></div>';
+  }
+
+  function planFixTissues_() {
+    return planTissues_().filter(function (t) { return !!t.fix; });
+  }
+
+  /** "Liver: Done, Spleen: Not done" for the finished table. */
+  function fixSummary_(mouse) {
+    var status = tissueStatus_(mouse) || {};
+    return Object.keys(status).filter(function (name) { return status[name].fix; })
+      .map(function (name) { return name + ': ' + status[name].fix; }).join(', ');
   }
 
   function editChipNames_() {
@@ -5081,7 +5362,8 @@
       '<section class="fin-times" aria-label="זמנים">' +
       '<label class="field">שעת הקרבה<input type="text" inputmode="numeric" autocomplete="off" placeholder="HH:MM" dir="ltr" data-edit-field="sacTime" data-mouse-id="' +
       id + '" value="' + escapeHtml(mouse.sacTime || '') + '"></label>' + blood + '</section>' +
-      weightFieldsHtml(mouse) +
+      weightFieldsHtml(mouse, 'all') +
+      fixBlockHtml_(mouse, 'all') +
       '<section class="anatomy" aria-label="חריגות באיברים"><h3>חריגות באיברים</h3>' +
       '<div class="chip-grid">' + chips + '</div>' + legend +
       '<div class="station-tools">' +
@@ -5267,13 +5549,17 @@
     if (!mouse) return;
     var i = Number(key);
     if (kind === 'missing' && mouse.organs && mouse.organs[key]) mouse.organs[key].missing = false;
-    else if (kind === 'pfa' && mouse.organs && mouse.organs[key]) mouse.organs[key].pfa = false;
+    else if (kind === 'pfa' && mouse.organs && mouse.organs[key]) {
+      mouse.organs[key].pfa = false;
+      dropFixDone_(mouse, key);
+    }
     else if (kind === 'path') {
       var entry = (mouse.pathology || [])[i];
       if (entry) {
         mouse.pathology.splice(i, 1);
         if (entry.pfa && !(mouse.pathology || []).some(function (p) { return p.organ === entry.organ && p.pfa; }) && mouse.organs && mouse.organs[entry.organ]) {
           mouse.organs[entry.organ].pfa = false;
+          dropFixDone_(mouse, entry.organ);
         }
       }
     } else if (kind === 'internal') (mouse.internalSwaps || []).splice(i, 1);
@@ -5611,6 +5897,8 @@
       fillEmptyStations: fillEmptyStations_,
       onAppClick: onAppClick,
       onWeightInput: onWeightInput,
+      toggleFix: toggleFix_,
+      tissueStatus: tissueStatus_,
       buildPayload: buildPayload,
       expireToast: expireToast_,
       completionSyncFired: function () { return completionSyncFired; },
