@@ -4874,11 +4874,14 @@
   }
 
   /** After a successful sync: what was written for each finished mouse, to tell later what was cleared. */
-  function rememberSynced_(sent, skipped) {
+  function rememberSynced_(sent, skipped, unchangedNos) {
     Object.keys(sent).forEach(function (id) {
       var mouse = mouseById(id);
       if (!mouse) return;
       var prev = mouse.synced;
+      // Sent as unchanged: the server wrote nothing for this mouse, so what it last received from this
+      // tracker is still the previous record (which may hold a value kept for a field it skipped).
+      if (prev && unchangedNos && unchangedNos[String(mouse.mouseNo)]) return;
       var next = sent[id];
       // A field the server kept (the cell was edited by hand) was not written: lastSent keeps what the
       // sheet last received from this tracker, not the value that was refused.
@@ -5040,7 +5043,9 @@
     gasRun('saveSessionData', payload).then(function (result) {
       syncing = false;
       state.syncSkipped = skippedFromResult_(result);
-      rememberSynced_(sent, state.syncSkipped);
+      var unchangedNos = {};
+      (payload.mice || []).forEach(function (row) { if (row && row.unchanged === true) unchangedNos[String(row.mouseNo)] = true; });
+      rememberSynced_(sent, state.syncSkipped, unchangedNos);
       state.syncedPrint = print;
       renderSkipped_();
       state.exported = true;
